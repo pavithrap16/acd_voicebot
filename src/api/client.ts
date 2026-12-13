@@ -154,7 +154,11 @@ export type MockApiClientOptions = Readonly<{
 }>;
 
 export type BackendMockApiClientOptions = MockApiClientOptions &
-  Readonly<{ simulateDisconnectReplay?: boolean; deferStreamUntilPipeline?: boolean }>;
+  Readonly<{
+    simulateDisconnectReplay?: boolean;
+    deferStreamUntilPipeline?: boolean;
+    fastDemoDelays?: boolean;
+  }>;
 
 export type HttpApiClientOptions = Readonly<{
   baseUrl?: string;
@@ -754,10 +758,10 @@ const DEMO_SCENARIOS: Readonly<Record<DemoScenario, DemoScenarioDefinition>> = {
       'Mock summary: Q4 priorities cover onboarding speed, accessibility audit, and reliability.',
     planStepTitle: 'Prepare summary note',
     planDetail: 'Draft structured summary ready for approval.',
-    executionDelayMs: 120,
+    executionDelayMs: 1500,
     outcomes: ['transcript', 'plan', 'approval', 'approve', 'execution', 'success'],
     completionText: 'Summary note completed in demo mode. Simulated, not real backend enforcement.',
-    eventDelaysMs: [60, 120, 120, 140, 140],
+    eventDelaysMs: [60, 120, 120, 140, 1500],
   }),
   rejection: buildScenarioDefinition({
     scenario: 'rejection',
@@ -778,7 +782,7 @@ const DEMO_SCENARIOS: Readonly<Record<DemoScenario, DemoScenarioDefinition>> = {
     planDetail: 'Propose removing archived notes pending explicit decision.',
     executionDelayMs: 0,
     outcomes: ['transcript', 'plan', 'approval', 'reject', 'rejected'],
-    eventDelaysMs: [60, 120, 120, 140, 140],
+    eventDelaysMs: [60, 120, 120, 140, 1500],
   }),
   'timeout-recovery': buildScenarioDefinition({
     scenario: 'timeout-recovery',
@@ -800,7 +804,7 @@ const DEMO_SCENARIOS: Readonly<Record<DemoScenario, DemoScenarioDefinition>> = {
     planDetail: 'Summary note prepared after explicit retry.',
     // MOCK-ONLY ASSUMPTION: confirm with backend; the first approval timeout uses this fixed delay.
     approvalTimeoutDelayMs: 180,
-    executionDelayMs: 120,
+    executionDelayMs: 1500,
     outcomes: [
       'transcript',
       'plan',
@@ -813,7 +817,7 @@ const DEMO_SCENARIOS: Readonly<Record<DemoScenario, DemoScenarioDefinition>> = {
     ],
     completionText:
       'Recovery summary note completed in demo mode after retry. Simulated, not real backend enforcement.',
-    eventDelaysMs: [60, 120, 120, 140, 140],
+    eventDelaysMs: [60, 120, 120, 140, 1500],
   }),
 };
 
@@ -1304,12 +1308,14 @@ export class BackendMockApiClient extends MockApiClient {
   private readonly streamDelayMs = 180;
   private readonly simulateDisconnectReplay: boolean;
   private readonly deferStreamUntilPipeline: boolean;
+  private readonly fastDemoDelays: boolean;
   private explicitDemoScenario: DemoScenario | null;
 
   constructor(options: BackendMockApiClientOptions = {}) {
     super(options);
     this.simulateDisconnectReplay = options.simulateDisconnectReplay ?? false;
     this.deferStreamUntilPipeline = options.deferStreamUntilPipeline ?? false;
+    this.fastDemoDelays = options.fastDemoDelays ?? import.meta.env.MODE === 'test';
     this.explicitDemoScenario = options.demoScenario ?? null;
     this.storeSession(
       startSession(
@@ -1513,7 +1519,7 @@ export class BackendMockApiClient extends MockApiClient {
           this.createStreamMessage(approval.sessionId, definition.completionEvent.event),
         );
       }
-    }, definition.executionDelayMs);
+    }, this.fastDemoDelays ? 120 : definition.executionDelayMs);
     this.executionTimers.set(request.action_id, timer);
 
     const approvedResponse: ApprovalDecisionResponse = {
@@ -1605,7 +1611,8 @@ export class BackendMockApiClient extends MockApiClient {
       };
       this.deliverStreamMessage(sessionId, msg);
       if (run.eventIndex < definition.events.length && this.eventListeners.get(sessionId)?.size) {
-        const delay = definition.eventDelaysMs[run.eventIndex] ?? this.streamDelayMs;
+        const rawDelay = definition.eventDelaysMs[run.eventIndex] ?? this.streamDelayMs;
+        const delay = this.fastDemoDelays && rawDelay > 200 ? 140 : rawDelay;
         run.timer = setTimeout(emitNextScenarioEvent, delay);
       } else {
         run.timer = null;
@@ -1656,7 +1663,8 @@ export class BackendMockApiClient extends MockApiClient {
         run.eventIndex += 1;
         this.deliverStreamMessage(sessionId, message);
         if (run.eventIndex < definition.events.length && this.eventListeners.has(sessionId)) {
-          const delay = definition.eventDelaysMs[run.eventIndex] ?? this.streamDelayMs;
+          const rawDelay = definition.eventDelaysMs[run.eventIndex] ?? this.streamDelayMs;
+          const delay = this.fastDemoDelays && rawDelay > 200 ? 140 : rawDelay;
           run.timer = setTimeout(emitScenarioNext, delay);
         } else {
           run.timer = null;

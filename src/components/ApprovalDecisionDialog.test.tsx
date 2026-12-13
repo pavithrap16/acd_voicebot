@@ -370,4 +370,23 @@ describe('ApprovalDecisionDialog', () => {
     expect(await screen.findByText('Executed once.')).toBeInTheDocument();
     expect(submitApprovalDecision).toHaveBeenCalledTimes(1);
   });
+
+  it('orders Tab stops with Review request first, then Reject action, then Approve action', async () => {
+    const user = userEvent.setup();
+    render(
+      <ApprovalDecisionDialog
+        request={request}
+        client={{ submitApprovalDecision: vi.fn() }}
+      />,
+    );
+
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Review Draft agenda request' })).toHaveFocus();
+
+    await user.tab();
+    expect(screen.getByRole('button', { name: /Reject action/ })).toHaveFocus();
+
+    await user.tab();
+    expect(screen.getByRole('button', { name: /Approve action/ })).toHaveFocus();
+  });
 });

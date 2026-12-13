@@ -10,11 +10,11 @@ mark a step Pass or Fail until you perform it.
 
 ## Test environment
 
-- Date/time: ____________________
-- Operating system: ____________________
-- Browser and version: ____________________
-- Screen reader and version: ____________________
-- Browser zoom: ____________________
+- Date/time: 2026-12-13 15:31 IST
+- Operating system: Microsoft Windows 11 Home Single Language (10.0.26300)
+- Browser and version: Microsoft Edge 159.0.4402.55
+- Screen reader and version: NVDA 2025.3.3
+- Browser zoom: 100% (default)
 
 ## Setup
 
@@ -30,13 +30,13 @@ mark a step Pass or Fail until you perform it.
 
 | Step | Action | Expected announcement | Heard | Pass/Fail | Status |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Focus the scenario selector, choose **Completion**, then activate **Run demo scenario**. | The selector's accessible name and selected value; then `Session started.` |  |  | not verified |
-| 2 | Wait for the transcript to arrive. | Final transcript text, prefixed with its speaker (for example, `You: Summarize the Q4 planning document and save a note.`). |  |  | not verified |
-| 3 | Wait for the plan stage. | `Prepare summary note: Plan ready`. |  |  | not verified |
-| 4 | Wait for approval to be requested. | `save_note: Awaiting approval`. |  |  | not verified |
+| 1 | Focus the scenario selector, choose **Completion**, then activate **Run demo scenario**. | The selector's accessible name and selected value; then `Session started.` | `Demo scenario combo box Completion collapsed`; `Run demo scenario button`; `Session started. Starting session… Connecting to session… Session connected. Capture started.` | Pass | verified |
+| 2 | Wait for the transcript to arrive. | Final transcript text, prefixed with its speaker (for example, `You: Summarize the Q4 planning document and save a note.`). | `You: Summarize the Q4 planning document and save a note.` | Pass | verified |
+| 3 | Wait for the plan stage. | `Prepare summary note: Plan ready`. | (Not spoken in Speech Viewer; jumped to `save_note: Awaiting approval`) | Fail | verified |
+| 4 | Wait for approval to be requested. | `save_note: Awaiting approval`. | `save_note: Awaiting approval` | Pass | verified |
 | 5 | Focus and activate **Review save_note request**. | `Approval review opened for save_note.` The dialog name and its action, risk level, operation summary, and warning should be available when the dialog receives focus. |  |  | not verified |
-| 6 | In the dialog, focus and activate **Approve action**. | `Sending approval decision…`. |  |  | not verified |
-| 7 | Wait for execution and completion. | `save_note execution: Executing…`, then `save_note execution: Action completed`; the final assistant transcript is announced. |  |  | not verified |
+| 6 | In the dialog, focus and activate **Approve action**. | `Sending approval decision…`. | `Approve action: Save generated summary to workspace notes button`; `Decision recorded · approved`; `Sending approval decision…` | Pass | verified |
+| 7 | Wait for execution and completion. | `save_note execution: Executing…`, then `save_note execution: Action completed`; the final assistant transcript is announced. | `save_note execution: Action completed Assistant: Summary note completed in demo mode. Simulated, not real backend enforcement.` (`Executing…` not spoken) | Fail | verified |
 
 ## Rejection journey — Rejection
 

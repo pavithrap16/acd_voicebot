@@ -140,7 +140,7 @@ Open `http://127.0.0.1:5173/` in your browser.
 
 1. When the pipeline encounters a Risk Level C action (e.g., file export or document deletion), the backend emits a `tool_approval_required` event with `approval_required: true`.
 2. The UI renders the backend decision panel.
-3. Press `Tab` to reach the **Review {toolName} request** button (e.g., **Review file_export request**), which has `aria-haspopup="dialog"` and `aria-expanded="false"`.
+3. Press `Tab` to reach the **Review {toolName} request** button (e.g., **Review file_export request**), which appears first in the panel's Tab order (before the inline **Reject action** and **Approve action** buttons) and has `aria-haspopup="dialog"` and `aria-expanded="false"`.
 4. Press `Enter` or `Space`.
 5. **Modal Opening & Focus Trap**:
    - The modal dialog layer opens (`role="dialog"`, `aria-modal="true"`, `aria-labelledby="approval-dialog-title"`, `aria-describedby="approval-dialog-description approval-dialog-warning"`).

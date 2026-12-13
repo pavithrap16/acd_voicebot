@@ -354,6 +354,16 @@ export function ApprovalDecisionDialog({
         A pending approval event was received. The backend decision route is not verified to resolve
         workflow state or control execution; a response is not proof of either.
       </p>
+      <button
+        ref={triggerRef}
+        className="button button-outline"
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={isOpen}
+        onClick={openDialog}
+      >
+        Review {request.toolName} request
+      </button>
       {!isOpen && decisionState.status === 'idle' && !alreadyAttempted && (
         <div className="approval-dialog-actions">
           <button
@@ -378,16 +388,6 @@ export function ApprovalDecisionDialog({
           </button>
         </div>
       )}
-      <button
-        ref={triggerRef}
-        className="button button-outline"
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={isOpen}
-        onClick={openDialog}
-      >
-        Review {request.toolName} request
-      </button>
 
       {!isOpen &&
         renderDecisionResult(

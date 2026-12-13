@@ -254,7 +254,7 @@ describe('API clients', () => {
     expect(completion.events.map((message) => message.sequence)).toEqual([1, 2, 3, 4, 5]);
     expect(rejection.events.map((message) => message.sequence)).toEqual([1, 2, 3, 4, 5]);
     expect(timeout.events.map((message) => message.sequence)).toEqual([1, 2, 3, 4, 5]);
-    expect(timeout.eventDelaysMs).toEqual([60, 120, 120, 140, 140]);
+    expect(timeout.eventDelaysMs).toEqual([60, 120, 120, 140, 1500]);
     expect(timeout.approvalTimeoutDelayMs).toBe(180);
     expect(timeout.outcomes).toEqual([
       'transcript',
@@ -498,7 +498,7 @@ describe('API clients', () => {
         expect(eventsA).toEqual(def.events);
         expect(eventsB).toEqual(eventsA);
         expect(eventsA.map((m) => m.sequence)).toEqual([1, 2, 3, 4, 5]);
-        expect(def.eventDelaysMs).toEqual([60, 120, 120, 140, 140]);
+        expect(def.eventDelaysMs).toEqual([60, 120, 120, 140, 1500]);
         if (scenario === 'completion') {
           expect(def.outcomes).toEqual([
             'transcript',
@@ -508,7 +508,7 @@ describe('API clients', () => {
             'execution',
             'success',
           ]);
-          expect(def.executionDelayMs).toBe(120);
+          expect(def.executionDelayMs).toBe(1500);
         } else if (scenario === 'rejection') {
           expect(def.outcomes).toEqual(['transcript', 'plan', 'approval', 'reject', 'rejected']);
           expect(def.executionDelayMs).toBe(0);
@@ -523,7 +523,7 @@ describe('API clients', () => {
             'execution',
             'success',
           ]);
-          expect(def.executionDelayMs).toBe(120);
+          expect(def.executionDelayMs).toBe(1500);
         }
       }
 

@@ -193,4 +193,6 @@ client-level tests.
 
 - [ ] **Confirm the troubleshooting support contact.** [troubleshooting.md](./troubleshooting.md) intentionally
       retains its TODO because no team-confirmed issue-tracker URL or support contact was provided.
-      Add a verified contact before release; do not invent one.
+      Add a verified contact before release; do not invent one. Do not
+      substitute the repository's Issues page unless the team confirms that
+      Issues is enabled and approves it for support.

@@ -15,6 +15,17 @@ From the repository root, install the locked dependencies:
 npm ci
 ```
 
+For a clean-clone verification run, set demo mode and run the unit tests,
+production build, and end-to-end suite:
+
+```powershell
+$env:VITE_API_CLIENT_MODE = 'demo'
+$env:VITE_API_BASE_URL = ''
+npm test -- --run
+npm run build
+npm run test:e2e
+```
+
 Set demo mode explicitly and start the frontend:
 
 ```powershell

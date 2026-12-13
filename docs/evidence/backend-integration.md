@@ -87,3 +87,22 @@ npm run test:integration
 The script enables the live-backend integration tests. To run the frontend in
 live mode, set both `VITE_API_CLIENT_MODE=live` and
 `VITE_API_BASE_URL=http://127.0.0.1:8000` before `npm run dev`.
+
+## Fresh verification (2026-12-13)
+
+The following commands were run against the current frontend worktree and the
+backend in mock mode. Node.js was `v26.7.0`.
+
+| Command | Result |
+| --- | --- |
+| `npm run lint` | Passed |
+| `npm test -- --run` | **193 passed, 5 skipped**; the opt-in live-backend tests are skipped in this command |
+| `npm run build` | Passed |
+| `npm run test:e2e` | **22 passed**, including keyboard, responsive, rejection, timeout-recovery, and axe scenarios |
+| `npm run test:integration` | **5 passed** against `http://127.0.0.1:8000`, including session idempotency, approval replay/conflict, and rejection event coverage |
+| `python -m pytest tests/test_mock_gateway.py -q` | **10 passed** in the backend repository |
+
+These are local results, not CI results. The integration run verifies the
+frontend against the backend's mock implementation; it does not verify a
+production executor or durable backend state. No browser interaction was
+performed for this fresh verification.

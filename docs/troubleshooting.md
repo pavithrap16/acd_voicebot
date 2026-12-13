@@ -150,6 +150,8 @@ Mode is normally selected when the app starts, with one recovery exception:
 
 ### Where to report a problem
 - **TODO**: Add the team-confirmed issue tracker URL or support contact here before release.
+  Do not substitute the repository's Issues page unless the team confirms that
+  Issues is enabled and approves it for support.
 
 ### What to include in a report
 - **Browser and version** (for example, Chrome 131 or Edge 131)

@@ -4,12 +4,30 @@
 
 ## Verified
 
+- **Clean-clone setup — verified locally, not on CI (2026-12-13).** Tested
+  from a temporary clone with Node.js `v26.7.0`. All commands exited
+  successfully:
+  - `npm ci`: passed; npm reported 15 audit findings (10 moderate, 2 high,
+    3 critical).
+  - `npm test -- --run`: **193 passed, 5 skipped** (the opt-in live-backend
+    integration tests).
+  - `npm run build`: passed.
+  - `npm run test:e2e`: **22 passed** in demo mode.
+  The full clean-clone output and documentation gaps found/fixed are recorded
+  in [clean-clone-setup-2026-12-13.txt](./evidence/clean-clone-setup-2026-12-13.txt).
 - Local validation passed: `npm test -- --run` reported **193 passed, 5
   skipped**; `npm run test:e2e` reported **22 passed**; the isolated
   accessibility spec reported **3 passed**; and `npm run build` succeeded.
   The full console output and exit codes are in
   [test-run-2026-12-13.txt](./evidence/test-run-2026-12-13.txt). The five
   skipped unit tests are the opt-in live-backend integration tests.
+- **Backend mock integration — verified locally (2026-12-13).** `npm run
+  lint` and `npm run build` passed; `npm test -- --run` reported **193
+  passed, 5 skipped**; `npm run test:e2e` reported **22 passed**; and
+  `npm run test:integration` reported **5 passed** against the supplied
+  backend in mock mode. The backend approval-route tests reported **10
+  passed**. See [backend-integration.md](./evidence/backend-integration.md).
+  This does not verify production executor safety or CI.
 - Automated journeys cover normal completion, rejected approval, timeout
   recovery, keyboard operation, responsive layouts, and the mock execution
   trace failure path. The full suite includes a 200% zoom scenario. See
@@ -28,28 +46,35 @@
 
 ## Not verified
 
-- **Screen-reader speech:** NVDA and VoiceOver were unavailable. Live-region
-  DOM text and automated assertions do not verify what a screen reader says,
-  when it says it, or in what order. Speech remains **not verified**.
-- **Support contact:** no team-confirmed issue-tracker URL or support contact
-  was provided. The TODO remains in
-  [troubleshooting.md](./troubleshooting.md) and is an open handoff item in
-  [week3-completion.md](./week3-completion.md).
+- **Screen-reader speech:** Screen reader speech: not verified. A human tester
+  has not yet run the script with NVDA. All 19 rows remain blank. NVDA Speech
+  Viewer was seen reading the scenario selector once, which does not count as
+  a journey result. VoiceOver and mobile screen readers remain **not
+  verified**. Live-region DOM text and automated assertions do not verify
+  spoken output, timing, or reading order.
+- **Open item — support contact:** no team-confirmed issue-tracker URL or
+  support contact was provided. The TODO remains in
+  [troubleshooting.md](./troubleshooting.md) and is tracked in
+  [week3-completion.md](./week3-completion.md). Do not substitute the
+  repository's Issues page unless the team confirms that Issues is enabled and
+  approves it for support.
 - The manual review was limited to the approval dialog and scenario selector;
   other browser/screen-reader combinations and a full manual journey were not
-  verified. Remote CI status, PR merge, and demo delivery are not established
-  by these local checks.
+  verified. No `.github/workflows` CI workflow was found, so there is no remote
+  CI run to report. PR merge and demo delivery are also not established by
+  these local checks.
 
 ## Blocked on backend
 
-- **Approval route:** the frontend has typed decision submission, and the
-  supplied backend's mock route has been exercised. The authoritative route
-  still needs to resolve and persist the actual pending workflow action and
-  drive its state at the real workflow/executor boundary.
-- **Event schemas:** finalize the approval request/response and error contract,
-  including operation parameters, affected resource, session/workflow/step
-  correlation, decision status, and authoritative post-decision event names,
-  payloads, ordering, and replay behavior.
+- **Production approval/executor behavior:** the frontend is connected to and
+  tested against the supplied backend's mock approval route. The backend
+  keeps pending state in memory; the production workflow/executor boundary,
+  durable decision state, and production-side rejection guarantee remain
+  unverified.
+- **Event contract gaps:** the basic approval request/response and mock
+  resolution event are exercised. The backend contract still lacks operation
+  parameters, affected-resource details, workflow/step correlation, and a
+  defined durable post-decision/completion event ordering and replay contract.
 - **Executor rejection safety:** mock-mode zero-execution checks do not prove
   that a real executor, queue, scheduler, or dispatcher cannot run after
   rejection. Instrument and test the actual execution boundary, including

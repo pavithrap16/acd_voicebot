@@ -2,6 +2,20 @@
 
 **Updated:** 2026-12-13
 
+## Release closeout
+
+- PR [#6](https://github.com/rakshithajraikar-cell/acd_voicebot/pull/6)
+  was merged on **2026-12-13**.
+- Remote Frontend CI passed on the PR head (`f171385`): [pull request run
+  #49116981926](https://github.com/rakshithajraikar-cell/acd_voicebot/actions/runs/49116981926)
+  and [push run
+  #49116977803](https://github.com/rakshithajraikar-cell/acd_voicebot/actions/runs/49116977803).
+- The final demo was delivered on **2026-12-13** (release owner confirmation).
+- The release owner reports that the support contact is filled in. However,
+  the checked-in [troubleshooting guide](./troubleshooting.md) still contains
+  the support-contact TODO, so the repository documentation does not yet
+  reflect that completion.
+
 ## Verified
 
 - **Clean-clone setup — verified locally, not on CI (2026-12-13).** Tested
@@ -62,17 +76,16 @@
   Tab order. The fixes (`1500 ms` demo delays, a `350 ms` `Executing…` delay,
   and Review first in Tab order) were re-verified. VoiceOver, NVDA with
   Firefox or Chrome, JAWS, and mobile screen readers remain **not verified**.
-- **Open item — support contact:** no team-confirmed issue-tracker URL or
-  support contact was provided. The TODO remains in
-  [troubleshooting.md](./troubleshooting.md) and is tracked in
-  [week3-completion.md](./week3-completion.md). Do not substitute the
-  repository's Issues page unless the team confirms that Issues is enabled and
-  approves it for support.
+- **Support-contact documentation mismatch:** the release owner reports that
+  the contact has been filled in, but the checked-in
+  [troubleshooting guide](./troubleshooting.md) still contains the TODO. Sync
+  the approved contact into that guide before treating the documentation
+  requirement as verified.
 - The non-screen-reader manual review was limited to the approval dialog and
   scenario selector. A minimal secret-free workflow is configured at
   `.github/workflows/ci.yml` for install, lint, unit tests, build, and demo-mode
-  E2E; it has not run remotely. PR merge and demo delivery are also not
-  established by these local checks.
+  E2E. Remote CI passed on the PR head (links above); PR #6 was merged and the
+  final demo was delivered on 2026-12-13.
 
 ## Blocked on backend
 

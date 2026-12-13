@@ -25,47 +25,53 @@ prove backend approval enforcement or executor safety.**
 
 ## Verification
 
-Latest local results, recorded in
-[`evidence/test-run-2026-12-13.txt`](./evidence/test-run-2026-12-13.txt):
+Final local closeout run on **2026-12-13**:
 
-- `npm test -- --run`: **193 passed, 5 skipped**. The skipped tests are
-  opt-in live-backend integration tests.
-- `npm run test:e2e`: **22 passed**.
-- Isolated accessibility spec: **3 passed**.
+- `npm run lint`: **passed**.
+- `npm test -- --run`: **194 passed, 0 failed, 5 skipped**. The skipped tests
+  are opt-in live-backend integration tests.
+- `npm run test:e2e`: **22 passed, 0 failed** in demo mode.
+- `npm run test:integration`: **5 passed, 0 failed** against the supplied
+  backend running in mock mode.
 - `npm run build`: **passed**.
-- The axe spec reported zero violations across its nine tested journey stages.
+- Backend `python -m pytest`: **70 passed, 0 failed**.
+- Axe coverage is included in the E2E run; the three accessibility journey
+  specs passed.
 
-Human-run screen-reader verification is **verified with NVDA 2025.3.3 on
-Microsoft Edge, Windows 11, 2026-12-13** (commit `df85d7b`) for **Completion
-(7/7)**, **Rejection (6/6)**, and **Timeout recovery (6/6)** in
-[`screen-reader-test-script.md`](./screen-reader-test-script.md). VoiceOver,
-Firefox and Chrome with NVDA, JAWS, and mobile screen readers remain **not
-verified**. See [`accessibility-report.md`](./accessibility-report.md) for scope
-and details.
+Human-run screen-reader speech is **verified with NVDA 2025.3.3 on Microsoft
+Edge, Windows 11, 2026-12-13** (Microsoft Edge 159.0.4402.55; 80% browser
+zoom): **Completion (7/7)**, **Rejection (6/6)**, and **Timeout recovery
+(6/6)**. The actual Speech Viewer text and row results are in
+[`screen-reader-test-script.md`](./screen-reader-test-script.md), recorded in
+commit `df85d7b`.
 
-## Approval limitation and open items
+### Accessibility fixes made
 
-- **Approval is not verified at a real executor boundary.** The frontend has
-  typed decision submission, but local/mock outcomes do not show that a real
-  backend resolves an authoritative pending action or prevents execution
-  after rejection. Demo execution counts are simulated.
-- The supplied backend's approval route was exercised in mock mode. A focused
-  backend test asserts `dispatcher.call_count == 0` after rejection, and the
-  current route tests cover duplicate, stale, and unknown decisions. This does
-  not prove safety at a real executor boundary. Production executor wiring,
-  durable decision state, and complete event correlation/order remain open.
-  See
-  [`backend-handoff.md`](./backend-handoff.md).
-- VoiceOver, Firefox and Chrome with NVDA, JAWS, and mobile screen readers
-  remain **not verified**.
-- **Open item — support contact: TODO.** No confirmed issue-tracker URL or
-  support contact has been supplied; do not publish an invented contact. Update
-  [`troubleshooting.md`](./troubleshooting.md) when one is confirmed.
-  Do not substitute the repository's Issues page unless the team confirms that
-  Issues is enabled and approves it for support.
-- A secret-free CI workflow is configured, but no remote CI run is established.
-  PR merge and final demo delivery are also not established by these local
-  test results.
+- **Status-message timing:** increased the demo delay before `Awaiting
+  approval` to **1500 ms**, allowing NVDA to announce `Prepare summary note:
+  Plan ready` first.
+- **Executing announcement:** delayed demo `Executing…` by **350 ms** and kept
+  the **1500 ms** interval before `Action completed`, so the approval-result
+  focus announcement no longer interrupts it.
+- **Review dialog Tab order:** moved **Review {toolName} request** before the
+  inline **Reject action** and **Approve action** controls.
+
+## Open items
+
+- **Remote CI result:** `.github/workflows/ci.yml` is configured locally and has
+  not run remotely yet.
+- **Production backend readiness:** Real executor wiring, durable approval
+  state, and rejection safety at the production boundary remain pending (the
+  frontend currently tests against the supplied backend's in-memory mock
+  approval route; see [`backend-handoff.md`](./backend-handoff.md)).
+- **Support contact: TODO.** No confirmed issue-tracker URL or support contact
+  has been supplied; update [`troubleshooting.md`](./troubleshooting.md) when
+  one is confirmed. Do not substitute the repository's Issues page unless the
+  team confirms that Issues is enabled and approves it for support.
+- **Unverified screen-reader combinations:** **VoiceOver**, **Firefox and Chrome
+  with NVDA**, **JAWS**, and **mobile screen readers** remain **not verified**.
+- **PR/release:** the workflow has not run remotely; the PR is not merged and
+  final demo delivery is not established by these local results.
 
 ## Demo script: three journeys
 

@@ -6,7 +6,6 @@ const appOrigin = 'http://127.0.0.1:4173';
 
 type AccessibilityTestWindow = Window & {
   __a11yFreezeTimers: boolean;
-  __a11yHasPendingTimer: () => boolean;
   __a11yRunNextTimer: () => boolean;
 };
 
@@ -19,7 +18,6 @@ async function preparePage(page: Page): Promise<void> {
     let nextTimerId = 0;
 
     testWindow.__a11yFreezeTimers = false;
-    testWindow.__a11yHasPendingTimer = () => pendingTimers.size > 0;
     testWindow.__a11yRunNextTimer = () => {
       const next = pendingTimers.entries().next().value as
         | [number, () => void]
@@ -61,38 +59,28 @@ async function preparePage(page: Page): Promise<void> {
 }
 
 async function scanStage(page: Page, stage: string): Promise<void> {
-  await page.evaluate(() => {
-    (window as AccessibilityTestWindow).__a11yFreezeTimers = false;
-  });
-
-  try {
-    await expect
-      .poll(() =>
-        page.getByRole('main').evaluate(() =>
-          document
-            .getAnimations()
-            .some(
-              (animation) =>
-                animation.playState === 'running' &&
-                animation.constructor.name === 'CSSTransition',
-            ),
-        ),
-      )
-      .toBe(false);
-    const results = await new AxeBuilder({ page }).withTags(wcagTags).analyze();
-    const violations = results.violations.flatMap((violation) =>
-      violation.nodes.map(
-        (node) =>
-          `${violation.id} (${violation.impact ?? 'unknown'}): ${violation.help}\n` +
-          `Target: ${node.target.join(', ')}\n${node.failureSummary ?? ''}`,
+  await expect
+    .poll(() =>
+      page.getByRole('main').evaluate(() =>
+        document
+          .getAnimations()
+          .some(
+            (animation) =>
+              animation.playState === 'running' &&
+              animation.constructor.name === 'CSSTransition',
+          ),
       ),
-    );
-    expect(violations, `axe violations at ${stage}`).toEqual([]);
-  } finally {
-    await page.evaluate(() => {
-      (window as AccessibilityTestWindow).__a11yFreezeTimers = true;
-    });
-  }
+    )
+    .toBe(false);
+  const results = await new AxeBuilder({ page }).withTags(wcagTags).analyze();
+  const violations = results.violations.flatMap((violation) =>
+    violation.nodes.map(
+      (node) =>
+        `${violation.id} (${violation.impact ?? 'unknown'}): ${violation.help}\n` +
+        `Target: ${node.target.join(', ')}\n${node.failureSummary ?? ''}`,
+    ),
+  );
+  expect(violations, `axe violations at ${stage}`).toEqual([]);
 }
 
 async function advanceUntilVisible(page: Page, locator: Locator): Promise<void> {
@@ -101,19 +89,7 @@ async function advanceUntilVisible(page: Page, locator: Locator): Promise<void> 
     const advanced = await page.evaluate(() =>
       (window as AccessibilityTestWindow).__a11yRunNextTimer(),
     );
-    if (!advanced) {
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            (window as AccessibilityTestWindow).__a11yHasPendingTimer(),
-          ),
-        )
-        .toBe(true);
-      const retried = await page.evaluate(() =>
-        (window as AccessibilityTestWindow).__a11yRunNextTimer(),
-      );
-      expect(retried, 'expected a pending deterministic demo timer').toBe(true);
-    }
+    expect(advanced, 'expected a pending deterministic demo timer').toBe(true);
   }
   await expect(locator).toBeVisible();
 }
@@ -184,6 +160,9 @@ test('passes axe on each normal journey stage', async ({ page }) => {
   await expect(dialog).toBeVisible();
   await scanStage(page, 'approval open');
 
+  await page.evaluate(() => {
+    (window as AccessibilityTestWindow).__a11yFreezeTimers = false;
+  });
   await dialog.getByRole('button', { name: /Approve action/ }).click();
   await expect(workflow).toContainText('Action completed');
   await scanStage(page, 'completed');

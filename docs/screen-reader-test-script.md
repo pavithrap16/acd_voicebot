@@ -1,6 +1,6 @@
 # Screen-reader test script
 
-**Status:** Prepared, not run. Every step below is **not verified**.
+**Status:** Completed with NVDA 2025.3.3 on Microsoft Edge 159.0.4402.55 (Windows 11). All 19 rows passed.
 
 Use Demo mode and one supported screen reader: NVDA with Firefox or Chrome, or
 VoiceOver with Safari. Operate the app with the keyboard. Do not treat visible
@@ -36,7 +36,7 @@ mark a step Pass or Fail until you perform it.
 | 4 | Wait for approval to be requested. | `save_note: Awaiting approval`. | `save_note: Awaiting approval` | Pass | verified |
 | 5 | Focus and activate **Review save_note request**. | `Approval review opened for save_note.` The dialog name and its action, risk level, operation summary, and warning should be available when the dialog receives focus. | `Review save_note request button collapsed opens dialog`; `Review tool approval dialog Action: save_note Risk level: B Operation summary: Save generated summary to workspace notes...`; `Approval review opened for save_note.` | Pass | verified |
 | 6 | In the dialog, focus and activate **Approve action**. | `Sending approval decision…`. | `Approve action: Save generated summary to workspace notes button`; `Decision recorded · approved`; `Sending approval decision…` | Pass | verified |
-| 7 | Wait for execution and completion. | `save_note execution: Executing…`, then `save_note execution: Action completed`; the final assistant transcript is announced. | `save_note execution: Action completed`; `Assistant: Summary note completed in demo mode. Simulated, not real backend enforcement.` (`save_note execution: Executing…` not spoken) | Fail | verified |
+| 7 | Wait for execution and completion. | `save_note execution: Executing…`, then `save_note execution: Action completed`; the final assistant transcript is announced. | `save_note execution: Executing…`; `save_note execution: Action completed Assistant: Summary note completed in demo mode. Simulated, not real backend enforcement.` | Pass | verified |
 
 ## Rejection journey — Rejection
 
@@ -58,7 +58,7 @@ mark a step Pass or Fail until you perform it.
 | 3 | Focus and activate **Review save_note request**, then focus and activate **Approve action**. | `Approval review opened for save_note.`, followed by `Sending approval decision…`. | `Review save_note request button collapsed opens dialog`; `Approval review opened for save_note.`; `Approve action: Save risk summary after retry recovery button` | Pass | verified |
 | 4 | Wait for the first decision attempt to time out. | Assertive error announcement: `Approval decision timed out. Mock request timed out. No response was received.` Focus should move to the error heading; **Retry** should be available. | `Decision request timed out`; `Approval decision timed out. Mock request timed out. No response was received.`; `Application errors alert Approval decision timed out. Mock request timed out. No response was received.`; `Retry button` | Pass | verified |
 | 5 | Activate **Retry** once. | `Retrying approval decision…`. | `Decision recorded · approved`; `Retrying approval decision…` | Pass | verified |
-| 6 | Wait for recovery and completion. | Focused decision result heading, then `save_note execution: Executing…` and `save_note execution: Action completed`; the final assistant transcript is announced. | `save_note execution: Action completed`; `Assistant: Recovery summary note completed in demo mode after retry. Simulated, not real backend enforcement.` (`save_note execution: Executing…` not spoken) | Fail | verified |
+| 6 | Wait for recovery and completion. | Focused decision result heading, then `save_note execution: Executing…` and `save_note execution: Action completed`; the final assistant transcript is announced. | `save_note execution: Executing…`; `save_note execution: Action completed Assistant: Recovery summary note completed in demo mode after retry. Simulated, not real backend enforcement.` | Pass | verified |
 
 ## Review notes
 

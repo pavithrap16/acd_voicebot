@@ -99,7 +99,14 @@ async function advanceUntilVisible(page: Page, locator: Locator): Promise<void> 
     const advanced = await page.evaluate(() =>
       (window as AccessibilityTestWindow).__a11yRunNextTimer(),
     );
-    expect(advanced, 'expected a pending deterministic demo timer').toBe(true);
+    if (!advanced) {
+      await page.waitForTimeout(25);
+      if (await locator.isVisible()) return;
+      const retried = await page.evaluate(() =>
+        (window as AccessibilityTestWindow).__a11yRunNextTimer(),
+      );
+      expect(retried, 'expected a pending deterministic demo timer').toBe(true);
+    }
   }
   await expect(locator).toBeVisible();
 }

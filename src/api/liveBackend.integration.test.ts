@@ -166,21 +166,32 @@ describeLiveBackend('Started Backend End-to-End Integration Test', () => {
   });
 
   it('runs the full lifecycle against the started backend: health check, session create, resume, SSE event stream, workflow steps, approval decision, audio upload, failure cases, and stop', async () => {
+    const idempotencyKeyPrefix = `live-integration-${globalThis.crypto.randomUUID()}`;
+
     // 1. Health check against started backend
     const health = await client.healthCheck();
     expect(health.status).toBe('ok');
     expect(health.service).toBe('voice-copilot-backend');
 
     // 2. Session creation on real backend (POST /api/v1/sessions)
-    const session = await client.createSession({
+    const createSessionRequest = {
       title: 'End-to-End Live Backend Integration Session',
+    };
+    const createKey = `${idempotencyKeyPrefix}-create`;
+    const session = await client.createSession(createSessionRequest, { idempotencyKey: createKey });
+    const repeatedCreate = await client.createSession(createSessionRequest, {
+      idempotencyKey: createKey,
     });
     expect(session.id).toMatch(/^session-[a-f0-9]+$/);
     expect(session.title).toBe('End-to-End Live Backend Integration Session');
     expect(session.status).toBe('ready');
+    expect(repeatedCreate.id).toBe(session.id);
 
     // 3. Start / resume session on real backend (POST /api/v1/sessions/{id}/resume)
-    const activeSession = await client.startSession({ session_id: session.id });
+    const activeSession = await client.startSession(
+      { session_id: session.id },
+      { idempotencyKey: `${idempotencyKeyPrefix}-resume` },
+    );
     expect(activeSession.id).toBe(session.id);
     expect(activeSession.status).toBe('active');
 
@@ -250,17 +261,49 @@ describeLiveBackend('Started Backend End-to-End Integration Test', () => {
     expect(approveResponse.message).toContain('Human approved action');
     expect(approveResponse.message).toContain('execution completed');
 
-    // 6b. Decision: Reject
+    // The backend rejects an opposite decision after an action is resolved.
+    await expect(
+      client.submitApprovalDecision({
+        session_id: session.id,
+        action_id: actionId,
+        approved: false,
+        reason: 'Rejected after approval for conflict verification.',
+      }),
+    ).rejects.toMatchObject({
+      name: 'ApiClientError',
+      status: 409,
+      apiError: { error: { code: 'STALE_APPROVAL_DECISION' } },
+    });
+
+    // 6b. Reject a different pending action.
+    const rejectionPipeline = await client.runPipeline({
+      session_id: session.id,
+      input_text: 'Please export a separate assignment summary to PDF format',
+    });
+    expect(rejectionPipeline.status).toBe('waiting_approval');
+    const rejectionActionId = String(rejectionPipeline.workflow.action_id);
+    expect(rejectionActionId).toMatch(/^act-[a-f0-9]+/);
+    expect(rejectionActionId).not.toBe(actionId);
+
     const rejectResponse = await client.submitApprovalDecision({
       session_id: session.id,
-      action_id: actionId,
+      action_id: rejectionActionId,
       approved: false,
       reason: 'Rejected for integration verification.',
     });
-    expect(rejectResponse.action_id).toBe(actionId);
+    expect(rejectResponse.action_id).toBe(rejectionActionId);
     expect(rejectResponse.status).toBe('rejected_by_user');
     expect(rejectResponse.message).toContain('Human rejected action');
     expect(rejectResponse.message).toContain('Execution cancelled');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(
+      receivedMessages.some(
+        (message) =>
+          message.event.type === 'workflow' &&
+          message.event.stepId === rejectionActionId &&
+          message.event.status === 'rejected',
+      ),
+    ).toBe(true);
 
     // 7. Audio upload path through real backend pipeline
     // Sends base64-encoded PCM audio
@@ -289,7 +332,10 @@ describeLiveBackend('Started Backend End-to-End Integration Test', () => {
     }
 
     // 9. Stop / end session on real backend (POST /api/v1/sessions/{id}/stop)
-    const endedSession = await client.endSession({ session_id: session.id });
+    const endedSession = await client.endSession(
+      { session_id: session.id },
+      { idempotencyKey: `${idempotencyKeyPrefix}-stop` },
+    );
     expect(endedSession.id).toBe(session.id);
     expect(endedSession.status).toBe('ended');
 

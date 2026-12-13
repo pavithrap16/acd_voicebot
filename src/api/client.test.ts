@@ -686,14 +686,23 @@ describe('API clients', () => {
       screenContext: { enabled: false, screenshot: 'private-screen-data' },
     };
     await expect(
-      client.createSession(createRequestWithUndeclaredScreenData),
+      client.createSession(createRequestWithUndeclaredScreenData, {
+        idempotencyKey: 'create-fixed-key',
+      }),
     ).resolves.toMatchObject({ id: 'session-created', title: 'Planning', status: 'ready' });
-    await expect(client.startSession({ session_id: 'session / 001' })).resolves.toMatchObject({
+    await expect(
+      client.startSession(
+        { session_id: 'session / 001' },
+        { idempotencyKey: 'resume-fixed-key' },
+      ),
+    ).resolves.toMatchObject({
       id: 'session-created',
       title: 'Planning',
       status: 'active',
     });
-    await expect(client.endSession({ session_id: 'session / 001' })).resolves.toMatchObject({
+    await expect(
+      client.endSession({ session_id: 'session / 001' }, { idempotencyKey: 'stop-fixed-key' }),
+    ).resolves.toMatchObject({
       id: 'session-created',
       title: 'Planning',
       status: 'ended',
@@ -701,18 +710,28 @@ describe('API clients', () => {
 
     expect(fetchImpl).toHaveBeenNthCalledWith(1, 'https://api.example.test/api/v1/sessions', {
       method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-Idempotency-Key': 'create-fixed-key',
+      },
       body: JSON.stringify({ metadata: { title: 'Planning' } }),
     });
     expect(fetchImpl).toHaveBeenNthCalledWith(
       2,
       'https://api.example.test/api/v1/sessions/session%20%2F%20001/resume',
-      { method: 'POST', headers: { Accept: 'application/json' } },
+      {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'X-Idempotency-Key': 'resume-fixed-key' },
+      },
     );
     expect(fetchImpl).toHaveBeenNthCalledWith(
       3,
       'https://api.example.test/api/v1/sessions/session%20%2F%20001/stop',
-      { method: 'POST', headers: { Accept: 'application/json' } },
+      {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'X-Idempotency-Key': 'stop-fixed-key' },
+      },
     );
   });
 
@@ -1292,7 +1311,7 @@ describe('API clients', () => {
     });
   });
 
-  it('forwards explicit Idempotency-Key headers in live HttpApiClient when provided', async () => {
+  it('does not send an unsupported idempotency header for live approval decisions', async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -1315,7 +1334,6 @@ describe('API clients', () => {
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json',
-        'Idempotency-Key': 'req-approval-fixed-key',
       },
       body: JSON.stringify({ session_id: 'sess-1', action_id: 'act-idem-1', approved: true }),
     });

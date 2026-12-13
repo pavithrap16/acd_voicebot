@@ -2036,7 +2036,7 @@ export class HttpApiClient implements ApiClient {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
+          ...(options?.idempotencyKey ? { 'X-Idempotency-Key': options.idempotencyKey } : {}),
         },
         body: JSON.stringify(body),
       },
@@ -2056,7 +2056,7 @@ export class HttpApiClient implements ApiClient {
       {
         method: 'POST',
         ...(options?.idempotencyKey
-          ? { headers: { 'Idempotency-Key': options.idempotencyKey } }
+          ? { headers: { 'X-Idempotency-Key': options.idempotencyKey } }
           : {}),
       },
       this.requestTimeoutMs,
@@ -2075,7 +2075,7 @@ export class HttpApiClient implements ApiClient {
       {
         method: 'POST',
         ...(options?.idempotencyKey
-          ? { headers: { 'Idempotency-Key': options.idempotencyKey } }
+          ? { headers: { 'X-Idempotency-Key': options.idempotencyKey } }
           : {}),
       },
       this.requestTimeoutMs,
@@ -2087,12 +2087,14 @@ export class HttpApiClient implements ApiClient {
     request: SessionRetrievalRequest,
     options?: ApiRequestOptions,
   ): Promise<SessionRetrievalResponse> {
+    // The read route has no idempotency header; keep the shared option for mock-client parity.
+    void options;
     const path = sessionRoute(API_ROUTES.session, request.session_id);
     const response = await requestJson(
       this.fetchImpl,
       this.baseUrl,
       path,
-      options?.idempotencyKey ? { headers: { 'Idempotency-Key': options.idempotencyKey } } : {},
+      {},
       this.requestTimeoutMs,
     );
     return parseSessionRetrievalResponse(response.body, response.status);
@@ -2102,6 +2104,8 @@ export class HttpApiClient implements ApiClient {
     request: SessionRetrievalRequest & PipelineRunRequest,
     options?: ApiRequestOptions,
   ): Promise<PipelineRunResponse> {
+    // The backend pipeline route does not define a request idempotency header.
+    void options;
     const { session_id: sessionId, ...body } = request;
     const response = await requestJson(
       this.fetchImpl,
@@ -2111,7 +2115,6 @@ export class HttpApiClient implements ApiClient {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
         },
         body: JSON.stringify(body),
       },
@@ -2124,6 +2127,8 @@ export class HttpApiClient implements ApiClient {
     request: ApprovalDecisionRequest,
     options?: ApiRequestOptions,
   ): Promise<ApprovalDecisionResponse> {
+    // The backend deduplicates decisions by action and decision, not a request key.
+    void options;
     const response = await requestJson(
       this.fetchImpl,
       this.baseUrl,
@@ -2132,7 +2137,6 @@ export class HttpApiClient implements ApiClient {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(options?.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
         },
         body: JSON.stringify(request),
       },

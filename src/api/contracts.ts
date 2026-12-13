@@ -33,10 +33,8 @@ export type ApiErrorPayload = Readonly<{
 }>;
 
 export type ApprovalDecisionError = ApiErrorPayload;
-// MOCK-ONLY ASSUMPTION: confirm with backend
 export type ApprovalDecisionStatus = string;
 
-// MOCK-ONLY ASSUMPTION: confirm with backend
 export type ApprovalDecisionRequest = Readonly<{
   session_id?: string | null;
   action_id: string;
@@ -44,7 +42,6 @@ export type ApprovalDecisionRequest = Readonly<{
   reason?: string | null;
 }>;
 
-// MOCK-ONLY ASSUMPTION: confirm with backend
 export type ApprovalDecisionResponse = Readonly<{
   action_id: string;
   status: ApprovalDecisionStatus;
@@ -63,10 +60,9 @@ export const API_ROUTES = {
   health: '/api/v1/health',
 } as const;
 
-// MOCK-ONLY ASSUMPTION: backend has not defined a client idempotency or request key format or header name
+// The backend accepts this key in X-Idempotency-Key on session creation and lifecycle commands.
 export type IdempotencyKey = string;
 
-// MOCK-ONLY ASSUMPTION: backend has not defined client request options or an Idempotency-Key header
 export type ApiRequestOptions = Readonly<{
   idempotencyKey?: IdempotencyKey;
 }>;

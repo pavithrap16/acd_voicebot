@@ -47,13 +47,15 @@
 
 ## Not verified
 
-- **Screen-reader speech:** Screen reader speech is **not verified**. The user
-  reports successful NVDA testing, but no per-journey results are recorded;
-  all 19 rows remain blank as requested. NVDA Speech Viewer was seen reading
-  the scenario selector once, which does not count as a journey result.
-  VoiceOver and mobile screen readers remain **not verified**. Live-region
-  DOM text and automated assertions do not verify spoken output, timing, or
-  reading order.
+- **Screen-reader speech:** Screen reader speech is **verified with NVDA 2025.3.3
+  on Microsoft Edge, Windows 11, 2026-12-13** (human-run test, commit `df85d7b`)
+  for **Completion (7/7)**, **Rejection (6/6)**, and **Timeout recovery (6/6)**
+  in [`screen-reader-test-script.md`](./screen-reader-test-script.md). Earlier
+  runs failed on `Plan ready` timing, `Executing…` interruption on approval
+  focus, and inline `Approve action` appearing before `Review` in Tab order;
+  all three were fixed (`1500 ms` demo delays, `350 ms` `Executing…` delay, and
+  `Review` first in Tab order) and re-verified. VoiceOver, Firefox and Chrome
+  with NVDA, JAWS, and mobile screen readers remain **not verified**.
 - **Open item — support contact:** no team-confirmed issue-tracker URL or
   support contact was provided. The TODO remains in
   [troubleshooting.md](./troubleshooting.md) and is tracked in

@@ -14,14 +14,13 @@ An earlier targeted accessibility, keyboard, and responsive run passed
 **12/12** tests; axe reported zero violations at each of the nine tested
 journey stages.
 
-Manual review was partial, not a full pass. A targeted dialog and selector
-review was repeated in Microsoft Edge on 2026-12-13; its observations are
-recorded below. The user reports successful NVDA testing, but no per-journey
-results are recorded in the script. Screen reader speech remains **not
-verified**; all 19 rows and the test-environment fields are blank as requested.
-NVDA Speech Viewer was seen reading the scenario selector once, which does not
-count as a journey result. VoiceOver and mobile screen readers also remain
-**not verified**.
+Manual review and human-run screen-reader verification were completed in Microsoft
+Edge on **2026-12-13**: screen reader speech is **verified with NVDA 2025.3.3 on
+Microsoft Edge, Windows 11, 2026-12-13** for **Completion (7/7)**, **Rejection
+(6/6)**, and **Timeout recovery (6/6)** (see
+[`screen-reader-test-script.md`](./screen-reader-test-script.md), commit
+`df85d7b`). VoiceOver, Firefox and Chrome with NVDA, JAWS, and mobile screen
+readers remain **not verified**.
 
 Automated checks supplement and do not replace manual accessibility review.
 
@@ -132,28 +131,33 @@ recorded in [`manual-review.md`](./evidence/manual-review.md).
 
 ## Screen-reader notes
 
-The user reports successful NVDA testing, but no per-journey results are
-recorded in the script. Screen reader speech remains **not verified**; all 19
-rows and the test-environment fields are blank as requested. NVDA Speech
-Viewer was seen reading the scenario selector once, which does not count as a
-journey result. Actual spoken output—including whether any status or dialog
-text is announced and in what order—remains **not verified**. VoiceOver and
-mobile screen readers have not been tested and remain **not verified**.
-The following earlier live-region DOM values are not evidence that a screen
-reader spoke them:
+Screen reader speech is **verified with NVDA 2025.3.3 on Microsoft Edge, Windows
+11, 2026-12-13** (human-run test using NVDA Speech Viewer at 80% browser zoom)
+for all 19 rows in [`screen-reader-test-script.md`](./screen-reader-test-script.md)
+(commit `df85d7b`):
 
-| Stage observed | Live-region DOM evidence | Spoken announcement |
-| --- | --- | --- |
-| Idle | Status region empty; no alert region present | **Not verified** |
-| Session start / transcript | UI briefly showed `Creating session…`; transcript text was visible | **Not verified** |
-| Plan ready / awaiting approval | `save_note: Awaiting approval`; progress showed `Plan ready · 3 steps` | **Not verified** |
-| Approval review opened | `Approval review opened for save_note.` | **Not verified** |
-| Decision / completion | `save_note execution: Action completed Assistant: Summary note completed in demo mode. Simulated, not real backend enforcement.` | **Not verified** |
-| Failure | No `role="alert"` was present in that manual run | **Not verified** |
+- **Completion**: **7/7** passed.
+- **Rejection**: **6/6** passed.
+- **Timeout recovery**: **6/6** passed.
+
+Earlier manual runs uncovered three issues that were fixed before the final
+19/19 pass:
+1. `Prepare summary note: Plan ready` was overwritten too quickly before NVDA
+   spoke it; fixed by increasing demo-mode delays before `Awaiting approval` to
+   `1500 ms` in `DEMO_SCENARIOS`.
+2. `save_note execution: Executing…` was interrupted by `Decision recorded ·
+   approved` focus movement; fixed by delaying the demo-mode `Executing…` event
+   by `350 ms` and keeping `1500 ms` before `Action completed`.
+3. Inline `Approve action` appeared before `Review {toolName} request` in Tab
+   order; fixed by moving `Review {toolName} request` first in Tab order.
+
+VoiceOver, Firefox and Chrome with NVDA, JAWS, and mobile screen readers have not
+been tested and remain **not verified**.
 
 The app has a persistent polite `role="status"` region for updates and an
 assertive alert region for errors. Automated assertions verify DOM content and
-roles, not screen-reader speech, timing, or reading order.
+roles, and the human-run NVDA walkthrough above verifies spoken output in Edge
+on Windows 11.
 
 ## Fixes recorded
 
@@ -185,7 +189,8 @@ roles, not screen-reader speech, timing, or reading order.
 - The 2026-12-13 manual review verified Escape focus return and selector
   Tab/ArrowDown behavior in Edge at 80% browser zoom. Other browsers, zoom
   levels, and the remaining end-to-end journey were not part of this retest.
-- Screen-reader speech remains **not verified**.
+- VoiceOver, Firefox and Chrome with NVDA, JAWS, and mobile screen readers
+  remain **not verified**.
 
 For the separate live-mode integration exercise and its limitations, see
 [`backend-integration.md`](./evidence/backend-integration.md).

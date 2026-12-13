@@ -35,12 +35,13 @@ Latest local results, recorded in
 - `npm run build`: **passed**.
 - The axe spec reported zero violations across its nine tested journey stages.
 
-Manual accessibility review was limited to the approval dialog and scenario
-selector in Edge. The user reports successful NVDA testing, but no per-journey
-results are recorded; the script's environment fields and all 19 journey rows
-remain blank as requested. Screen-reader speech remains **not verified**.
-VoiceOver and mobile screen readers remain **not verified**. See
-[`accessibility-report.md`](./accessibility-report.md) for scope and details.
+Human-run screen-reader verification is **verified with NVDA 2025.3.3 on
+Microsoft Edge, Windows 11, 2026-12-13** (commit `df85d7b`) for **Completion
+(7/7)**, **Rejection (6/6)**, and **Timeout recovery (6/6)** in
+[`screen-reader-test-script.md`](./screen-reader-test-script.md). VoiceOver,
+Firefox and Chrome with NVDA, JAWS, and mobile screen readers remain **not
+verified**. See [`accessibility-report.md`](./accessibility-report.md) for scope
+and details.
 
 ## Approval limitation and open items
 
@@ -55,9 +56,7 @@ VoiceOver and mobile screen readers remain **not verified**. See
   durable decision state, and complete event correlation/order remain open.
   See
   [`backend-handoff.md`](./backend-handoff.md).
-- Screen-reader speech remains **not verified**; execute
-  [`screen-reader-test-script.md`](./screen-reader-test-script.md) with NVDA
-  and record only speech actually heard. VoiceOver and mobile screen readers
+- VoiceOver, Firefox and Chrome with NVDA, JAWS, and mobile screen readers
   remain **not verified**.
 - **Open item — support contact: TODO.** No confirmed issue-tracker URL or
   support contact has been supplied; do not publish an invented contact. Update

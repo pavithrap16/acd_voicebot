@@ -49,6 +49,13 @@
   `npm run test:e2e` reported **22 passed**; and `python -m pytest` reported
   **70 passed** in `D:\INTERNSHIP BACKEND`. The integration tests used the
   backend in mock mode. These are local results, not a remote CI run.
+- **Frontend follow-up — verified locally (2026-12-13).** Added a manually
+  activated browser speech control for final assistant transcript responses.
+  Speech does not start automatically; users can stop playback. Focused
+  transcript tests, `npm run lint`, `npm test -- --run` (**196 passed, 5
+  skipped**), `npm run build`, and `npm run test:e2e` (**22 passed**) passed.
+  Speech synthesis behavior was tested with a mocked browser API in unit
+  tests, not manually across browsers or assistive technologies.
 - Automated journeys cover normal completion, rejected approval, timeout
   recovery, keyboard operation, responsive layouts, and the mock execution
   trace failure path. The full suite includes a 200% zoom scenario. See
@@ -76,6 +83,12 @@
   Tab order. The fixes (`1500 ms` demo delays, a `350 ms` `Executing…` delay,
   and Review first in Tab order) were re-verified. VoiceOver, NVDA with
   Firefox or Chrome, JAWS, and mobile screen readers remain **not verified**.
+- **Broader PRD scope is not fully implemented by this frontend milestone.**
+  Browser-native assistant speech can be requested manually, but no real TTS
+  service is connected. Screen/region capture, OCR, and visual-model processing
+  remain deferred because there is no verified backend privacy/context contract;
+  the screen-context switch remains an explicit simulation and does not capture
+  or upload pixels.
 - **Support-contact documentation mismatch:** the release owner reports that
   the contact has been filled in, but the checked-in
   [troubleshooting guide](./troubleshooting.md) still contains the TODO. Sync

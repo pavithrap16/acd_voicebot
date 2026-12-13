@@ -1065,6 +1065,18 @@ h1 {
   scrollbar-gutter: stable;
 }
 
+.transcript-speech-note,
+.transcript-speech-unavailable {
+  margin: 0 0 8px;
+  color: #596276;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.transcript-speech-unavailable {
+  color: #8a5518;
+}
+
 .transcript-list {
   display: grid;
   width: min(100%, 760px);
@@ -1221,6 +1233,13 @@ h1 {
   color: #465168;
   font-size: 14px;
   line-height: 1.65;
+}
+
+.transcript-speech-button {
+  min-height: 30px;
+  margin-top: 7px;
+  padding: 5px 9px;
+  font-size: 11px;
 }
 
 .transcript-user .transcript-content p {

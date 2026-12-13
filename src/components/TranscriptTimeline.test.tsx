@@ -52,6 +52,7 @@ const events: TranscriptEvent[] = [
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('TranscriptTimeline', () => {
@@ -383,6 +384,75 @@ describe('TranscriptTimeline', () => {
 
     rerender(<TranscriptTimeline events={[firstEvent]} isSimulated={false} />);
     expect(within(region).queryByText('Simulated')).not.toBeInTheDocument();
+  });
+
+  it('speaks a final assistant response only on request and lets the user stop playback', async () => {
+    let spokenText = '';
+    const speak = vi.fn((utterance: SpeechSynthesisUtterance) => {
+      spokenText = utterance.text;
+    });
+    const cancel = vi.fn();
+
+    vi.stubGlobal(
+      'SpeechSynthesisUtterance',
+      class {
+        text: string;
+
+        onend: ((event: SpeechSynthesisEvent) => void) | null = null;
+
+        onerror: ((event: SpeechSynthesisErrorEvent) => void) | null = null;
+
+        constructor(text: string) {
+          this.text = text;
+        }
+      },
+    );
+    vi.stubGlobal('speechSynthesis', { speak, cancel });
+
+    const user = userEvent.setup();
+    render(<TranscriptTimeline events={events} />);
+
+    const region = screen.getByRole('region', { name: 'Conversation transcript' });
+    const assistantRow = within(region).getByText('Assistant event A').closest('li');
+    const userRow = within(region).getByText('User event').closest('li');
+    if (!assistantRow || !userRow) throw new Error('Expected assistant and user transcript rows.');
+
+    const button = within(assistantRow).getByRole('button', {
+      name: 'Speak assistant response',
+    });
+    expect(speak).not.toHaveBeenCalled();
+    expect(within(userRow).queryByRole('button', { name: /speak/i })).not.toBeInTheDocument();
+
+    await user.click(button);
+    expect(spokenText).toBe('Assistant event A');
+    expect(speak).toHaveBeenCalledTimes(1);
+    expect(
+      within(assistantRow).getByRole('button', { name: 'Stop speaking assistant response' }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(assistantRow).getByRole('button', { name: 'Stop speaking assistant response' }),
+    );
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(
+      within(assistantRow).getByRole('button', { name: 'Speak assistant response' }),
+    ).toBeInTheDocument();
+  });
+
+  it('disables speech playback and explains the fallback when browser speech is unavailable', () => {
+    vi.stubGlobal('SpeechSynthesisUtterance', undefined);
+    vi.stubGlobal('speechSynthesis', undefined);
+
+    render(<TranscriptTimeline events={events} />);
+
+    expect(
+      screen.getAllByRole('button', { name: 'Speak assistant response' })[0],
+    ).toBeDisabled();
+    expect(
+      screen.getByText(
+        'Browser speech output is unavailable. Assistant responses remain available as text.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('deduplicates repeated segment IDs while keeping interim and final transcripts distinct and chronological', () => {

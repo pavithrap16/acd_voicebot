@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AudioLines,
   Bot,
@@ -7,6 +7,8 @@ import {
   Gauge,
   PencilLine,
   UserRound,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { upsertTranscriptEvent } from '../stores/transcriptStore';
 import type { TranscriptEvent } from '../types';
@@ -82,12 +84,99 @@ function compareEvents(a: TranscriptEvent, b: TranscriptEvent): number {
   return 0;
 }
 
+function getSpeechSynthesis(): SpeechSynthesis | null {
+  if (
+    typeof window === 'undefined' ||
+    typeof window.speechSynthesis?.speak !== 'function' ||
+    typeof window.speechSynthesis?.cancel !== 'function' ||
+    typeof SpeechSynthesisUtterance !== 'function'
+  ) {
+    return null;
+  }
+
+  return window.speechSynthesis;
+}
+
 export function TranscriptTimeline({ events, isSimulated = false }: TranscriptTimelineProps) {
   const timelineRef = useRef<HTMLDivElement>(null);
   const previousEventsRef = useRef(events);
   const hasMountedRef = useRef(false);
   const announcementTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const { announceStatus } = useLiveRegions();
+  const activeSpeechRef = useRef<{
+    segmentId: string;
+    utterance: SpeechSynthesisUtterance;
+  } | null>(null);
+  const [speakingSegmentId, setSpeakingSegmentId] = useState<string | null>(null);
+  const { announceAlert, announceStatus } = useLiveRegions();
+  const speechSupported = getSpeechSynthesis() !== null;
+
+  function stopSpeech(announce: boolean) {
+    if (!activeSpeechRef.current) return;
+    activeSpeechRef.current = null;
+    setSpeakingSegmentId(null);
+    const speechSynthesis = getSpeechSynthesis();
+    if (!speechSynthesis) {
+      announceAlert('Speech playback is no longer available in this browser.');
+      return;
+    }
+
+    try {
+      speechSynthesis.cancel();
+      if (announce) announceStatus('Speech playback stopped.');
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Unknown speech playback error.';
+      announceAlert(`Could not stop speech playback: ${detail}`);
+    }
+  }
+
+  function speakResponse(segmentId: string, text: string) {
+    if (activeSpeechRef.current?.segmentId === segmentId) {
+      stopSpeech(true);
+      return;
+    }
+
+    const speechSynthesis = getSpeechSynthesis();
+    if (!speechSynthesis) return;
+
+    if (activeSpeechRef.current) {
+      activeSpeechRef.current = null;
+      setSpeakingSegmentId(null);
+      try {
+        speechSynthesis.cancel();
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : 'Unknown speech playback error.';
+        announceAlert(`Could not stop the previous speech playback: ${detail}`);
+        return;
+      }
+    }
+
+    const utterance = new SpeechSynthesisUtterance(text);
+    activeSpeechRef.current = { segmentId, utterance };
+    setSpeakingSegmentId(segmentId);
+    utterance.onend = () => {
+      if (activeSpeechRef.current?.utterance !== utterance) return;
+      activeSpeechRef.current = null;
+      setSpeakingSegmentId(null);
+      announceStatus('Speech playback finished.');
+    };
+    utterance.onerror = (event) => {
+      if (activeSpeechRef.current?.utterance !== utterance) return;
+      activeSpeechRef.current = null;
+      setSpeakingSegmentId(null);
+      announceAlert(`Speech playback failed (${event.error}). Check browser speech settings.`);
+    };
+
+    try {
+      speechSynthesis.speak(utterance);
+    } catch (error) {
+      if (activeSpeechRef.current?.utterance === utterance) {
+        activeSpeechRef.current = null;
+        setSpeakingSegmentId(null);
+      }
+      const detail = error instanceof Error ? error.message : 'Unknown speech playback error.';
+      announceAlert(`Speech playback failed: ${detail}`);
+    }
+  }
 
   useEffect(() => {
     if (!hasMountedRef.current) {
@@ -153,6 +242,14 @@ export function TranscriptTimeline({ events, isSimulated = false }: TranscriptTi
       if (announcementTimerRef.current !== null) {
         clearTimeout(announcementTimerRef.current);
       }
+      if (activeSpeechRef.current) {
+        activeSpeechRef.current = null;
+        try {
+          getSpeechSynthesis()?.cancel();
+        } catch (error) {
+          console.error('Failed to stop speech playback when the transcript closed.', error);
+        }
+      }
     },
     [],
   );
@@ -174,6 +271,15 @@ export function TranscriptTimeline({ events, isSimulated = false }: TranscriptTi
 
   return (
     <>
+      <p className="transcript-speech-note">
+        Assistant responses can be read aloud on request using browser speech. Playback never
+        starts automatically.
+      </p>
+      {!speechSupported && (
+        <p className="transcript-speech-unavailable">
+          Browser speech output is unavailable. Assistant responses remain available as text.
+        </p>
+      )}
       <div
         ref={timelineRef}
         className="transcript-scroll-region"
@@ -230,6 +336,26 @@ export function TranscriptTimeline({ events, isSimulated = false }: TranscriptTi
                       )}
                     </div>
                     <p>{event.text}</p>
+                    {event.type === 'assistant' && event.isFinal && event.text.trim() && (
+                      <button
+                        className="button button-outline transcript-speech-button"
+                        type="button"
+                        aria-label={
+                          speakingSegmentId === event.segmentId
+                            ? 'Stop speaking assistant response'
+                            : 'Speak assistant response'
+                        }
+                        disabled={!speechSupported}
+                        onClick={() => speakResponse(event.segmentId, event.text)}
+                      >
+                        {speakingSegmentId === event.segmentId ? (
+                          <VolumeX size={14} aria-hidden="true" />
+                        ) : (
+                          <Volume2 size={14} aria-hidden="true" />
+                        )}
+                        {speakingSegmentId === event.segmentId ? 'Stop speech' : 'Speak response'}
+                      </button>
+                    )}
                   </div>
                 </>
               )}

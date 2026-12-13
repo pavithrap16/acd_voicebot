@@ -25,14 +25,17 @@ be reconciled with the checked-in troubleshooting guide.
 | Command | Result |
 | --- | --- |
 | `npm run lint` | Passed |
-| `npm test -- --run` | 194 passed, 0 failed, 5 skipped |
+| `npm test -- --run` | 196 passed, 0 failed, 5 skipped |
 | `npm run test:e2e` | 22 passed, 0 failed |
 | `npm run test:integration` | 5 passed, 0 failed; backend mock mode |
 | `npm run build` | Passed |
 | `python -m pytest` in `D:\INTERNSHIP BACKEND` | 70 passed, 0 failed |
 | Remote Frontend CI on PR head [`f171385`](https://github.com/rakshithajraikar-cell/acd_voicebot/commit/f171385a19e59dc4c6e5dffbf794464a63016d94) | Passed: [PR run #49116981926](https://github.com/rakshithajraikar-cell/acd_voicebot/actions/runs/49116981926); [push run #49116977803](https://github.com/rakshithajraikar-cell/acd_voicebot/actions/runs/49116977803) |
 
-The command results above are local; the remote CI result is linked separately.
+The command results above are local; the remote CI links apply to merged
+commit `f171385`, not the later local frontend follow-up. Browser speech is
+manually activated, tested with a mocked speech API, and not manually verified
+in real browsers or with additional screen readers.
 
 ## Remaining open items
 
@@ -44,3 +47,9 @@ The command results above are local; the remote CI result is linked separately.
 - **Support-contact documentation mismatch:** the release owner reports the
   contact is filled in, but [`troubleshooting.md`](./troubleshooting.md) in
   this checkout still says TODO. Update and verify that guide entry.
+- **PRD visual-context capabilities:** no real screen/region capture, OCR, or
+  vision-model flow is implemented in this frontend. These remain deferred
+  until the backend privacy and context contract is defined and verified.
+- **Speech service integration:** the frontend follow-up provides optional
+  browser-native speech for assistant text. A configured TTS provider and
+  cross-browser/assistive-technology verification remain open.

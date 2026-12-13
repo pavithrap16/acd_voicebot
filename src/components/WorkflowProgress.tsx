@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { CheckCircle2, Circle, CircleAlert, CircleX, Clock3, LoaderCircle } from 'lucide-react';
 import type { ClientMode } from '../api/client';
 import type { WorkflowStep, WorkflowStepStatus } from '../types';
 import { ModeBanner } from './ModeBanner';
+import { useLiveRegions } from './liveRegionContext';
 
 type WorkflowProgressProps = Readonly<{
   steps: readonly WorkflowStep[];
@@ -149,14 +150,23 @@ export function WorkflowProgress({
 }: WorkflowProgressProps) {
   const effectiveMode: ClientMode = mode ?? (isSimulated ? 'demo' : 'live');
   const previousStepsRef = useRef<readonly WorkflowStep[]>([]);
-  const [statusAnnouncement, setStatusAnnouncement] = useState('');
-  const [errorAnnouncement, setErrorAnnouncement] = useState('');
+  const hasMountedRef = useRef(false);
+  const announcementTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { announceAlert, announceStatus, clearAlert } = useLiveRegions();
 
   useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      previousStepsRef.current = steps;
+      return;
+    }
+
     if (steps.length === 0) {
       previousStepsRef.current = [];
-      setStatusAnnouncement('');
-      setErrorAnnouncement('');
+      if (announcementTimerRef.current !== null) {
+        clearTimeout(announcementTimerRef.current);
+        announcementTimerRef.current = null;
+      }
       return;
     }
 
@@ -165,7 +175,7 @@ export function WorkflowProgress({
     );
     const changed = steps.filter((step) => {
       const prev = prevByKey.get(`${step.workflowId}\u0000${step.stepId}`);
-      return !prev || prev.status !== step.status || prev.detail !== step.detail;
+      return !prev || prev.status !== step.status;
     });
     previousStepsRef.current = steps;
 
@@ -175,13 +185,30 @@ export function WorkflowProgress({
     const statusText = meta.kind === 'in-progress' ? `${meta.label}…` : meta.label;
     const message = `${latest.stepTitle}: ${statusText}`;
 
-    if (latest.status === 'failed' || latest.status === 'rejected') {
-      setErrorAnnouncement(message);
+    if (latest.status === 'failed') {
+      if (announcementTimerRef.current !== null) {
+        clearTimeout(announcementTimerRef.current);
+        announcementTimerRef.current = null;
+      }
+      announceAlert(message);
     } else {
-      setErrorAnnouncement('');
-      setStatusAnnouncement(message);
+      if (latest.status === 'running' || latest.status === 'succeeded') {
+        clearAlert();
+      }
+      if (announcementTimerRef.current !== null) clearTimeout(announcementTimerRef.current);
+      announcementTimerRef.current = setTimeout(() => {
+        announceStatus(message);
+        announcementTimerRef.current = null;
+      }, 250);
     }
-  }, [steps]);
+  }, [announceAlert, announceStatus, clearAlert, steps]);
+
+  useEffect(
+    () => () => {
+      if (announcementTimerRef.current !== null) clearTimeout(announcementTimerRef.current);
+    },
+    [],
+  );
 
   return (
     <section className="panel workflow-panel" aria-labelledby="workflow-heading">
@@ -198,28 +225,8 @@ export function WorkflowProgress({
           prove backend safety.
         </p>
       )}
-      {errorAnnouncement && (
-        <div
-          className="visually-hidden"
-          role="alert"
-          aria-live="assertive"
-          aria-atomic="true"
-          aria-label="Workflow failure announcements"
-        >
-          {errorAnnouncement}
-        </div>
-      )}
       {steps.length > 0 ? (
         <>
-          <div
-            className="visually-hidden"
-            role="status"
-            aria-live="polite"
-            aria-atomic="true"
-            aria-label="Workflow status announcements"
-          >
-            {statusAnnouncement}
-          </div>
           <p className="workflow-plan-ready">
             <CheckCircle2 size={14} aria-hidden="true" />
             <span>
@@ -246,6 +253,11 @@ export function WorkflowProgress({
                   <span className="workflow-step-copy">
                     <strong>{step.stepTitle}</strong>
                     <span className="workflow-step-description">{description}</span>
+                    {effectiveMode === 'demo' && (
+                      <span className="workflow-step-simulated">
+                        Simulated
+                      </span>
+                    )}
                     <span className="workflow-step-time">
                       <Clock3 size={11} aria-hidden="true" />
                       <time dateTime={step.updatedAt}>
@@ -275,7 +287,7 @@ export function WorkflowProgress({
           </ol>
         </>
       ) : (
-        <p className="workflow-empty" role="status">
+        <p className="workflow-empty">
           {sessionActive
             ? 'Workflow steps will appear here as the session is processed.'
             : 'Start a session to see workflow progress.'}

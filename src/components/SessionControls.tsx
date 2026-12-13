@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   CheckCircle2,
   Circle,
+  CircleAlert,
   LoaderCircle,
   Mic,
   Pause,
@@ -14,6 +15,7 @@ import type { SessionServiceError } from '../services/sessionService';
 import type { CaptureActionPending, CaptureActionResult } from '../services/mockCaptureService';
 import type { NetworkStatus } from '../services/sessionService';
 import type { SessionLoadingAction, SessionRequestState } from '../hooks/useMockSession';
+import { useLiveRegions } from './liveRegionContext';
 
 type SessionControlsProps = {
   session: Session | null;
@@ -63,14 +65,14 @@ export function SessionControls({
   const previousLoadingAction = useRef<SessionLoadingAction>(null);
   const previousError = useRef(error);
   const previousCaptureError = useRef(captureError);
-  const sessionErrorRef = useRef<HTMLDivElement>(null);
   const retryButtonRef = useRef<HTMLButtonElement>(null);
-  const captureErrorRef = useRef<HTMLSpanElement>(null);
   const pauseButtonRef = useRef<HTMLButtonElement>(null);
   const resumeButtonRef = useRef<HTMLButtonElement>(null);
   const captureFocusIntent = useRef<'pause' | 'resume' | null>(null);
   const previousCaptureState = useRef(session?.captureState ?? 'idle');
-  const [captureAnnouncement, setCaptureAnnouncement] = useState('');
+  const previousSessionStatus = useRef(session?.status ?? 'none');
+  const previousRetrying = useRef(isRetrying);
+  const { announceAlert, announceStatus, clearAlert } = useLiveRegions();
   const isLoading = requestState === 'loading';
   const isStarting = loadingAction === 'start';
   const isEnding = loadingAction === 'end';
@@ -125,36 +127,99 @@ export function SessionControls({
         : captureStatus === 'ended'
           ? 'Ended'
           : 'Ready';
+  const loadingAnnouncement =
+    isLoading || isCapturePending
+      ? loadingAction === 'create'
+          ? 'Creating session…'
+          : loadingAction === 'start'
+            ? 'Starting session…'
+            : loadingAction === 'end'
+              ? 'Ending session…'
+              : captureActionPending === 'starting'
+                ? 'Preparing capture…'
+                : captureActionPending === 'stopping'
+                  ? 'Stopping capture…'
+                  : captureActionPending === 'pausing'
+                    ? 'Pausing capture…'
+                    : captureActionPending === 'resuming'
+                      ? 'Resuming capture…'
+                      : 'Working…'
+      : '';
+  const previousLoadingAnnouncement = useRef(loadingAnnouncement);
 
   useEffect(() => {
     if (error && error !== previousError.current) {
+      const errorTitle =
+          failedAction === 'create'
+            ? 'Couldn’t create session.'
+            : failedAction === 'start'
+              ? 'Couldn’t start session.'
+              : failedAction === 'end'
+                ? 'Couldn’t end session.'
+                : 'Session request failed.';
+      const failureType =
+          error.code === 'timeout-error'
+            ? 'Request timed out.'
+            : error.code === 'network-error'
+              ? 'Network error.'
+              : error.code === 'http-error' && error.httpStatus !== undefined
+                ? `HTTP ${error.httpStatus} error.`
+                : '';
+      announceAlert(`${errorTitle} ${failureType} ${error.message}`);
       if (failedAction && !isOffline) {
         retryButtonRef.current?.focus();
-      } else {
-        sessionErrorRef.current?.focus();
       }
     }
     previousError.current = error;
-  }, [error, failedAction, isOffline]);
+  }, [announceAlert, error, failedAction, isOffline]);
 
   useEffect(() => {
     if (captureError && captureError !== previousCaptureError.current) {
-      captureErrorRef.current?.focus();
+      announceAlert(captureError);
     }
     previousCaptureError.current = captureError;
-  }, [captureError]);
+  }, [announceAlert, captureError]);
+
+  useEffect(() => {
+    if (previousSessionStatus.current !== status) {
+      if (status === 'ready') {
+        clearAlert();
+        announceStatus('Session ready.');
+      } else if (status === 'active') {
+        clearAlert();
+        announceStatus('Session started.');
+      } else if (status === 'ended') {
+        clearAlert();
+        announceStatus('Session ended.');
+      }
+    }
+    previousSessionStatus.current = status;
+  }, [announceStatus, clearAlert, status]);
+
+  useEffect(() => {
+    if (loadingAnnouncement && loadingAnnouncement !== previousLoadingAnnouncement.current) {
+      announceStatus(loadingAnnouncement);
+    }
+    previousLoadingAnnouncement.current = loadingAnnouncement;
+  }, [announceStatus, loadingAnnouncement]);
+
+  useEffect(() => {
+    if (isRetrying && !previousRetrying.current) {
+      clearAlert();
+      announceStatus('Retrying session request…');
+    }
+    previousRetrying.current = isRetrying;
+  }, [announceStatus, clearAlert, isRetrying]);
 
   useEffect(() => {
     const previousState = previousCaptureState.current;
     if (previousState !== captureState) {
       if (captureState === 'capturing') {
-        setCaptureAnnouncement(
-          previousState === 'paused' ? 'Capture resumed.' : 'Capture started.',
-        );
+        announceStatus(previousState === 'paused' ? 'Capture resumed.' : 'Capture started.');
       } else if (captureState === 'paused') {
-        setCaptureAnnouncement('Capture paused.');
+        announceStatus('Capture paused.');
       } else if (captureState === 'ended') {
-        setCaptureAnnouncement('Capture ended.');
+        announceStatus('Capture ended.');
       }
     }
 
@@ -174,7 +239,7 @@ export function SessionControls({
       captureFocusIntent.current = null;
     }
     previousCaptureState.current = captureState;
-  }, [captureState]);
+  }, [announceStatus, captureState]);
 
   useEffect(() => {
     if (loadingAction) {
@@ -202,33 +267,12 @@ export function SessionControls({
       aria-busy={isLoading || isCapturePending}
     >
       {(isLoading || isCapturePending) && (
-        <div
-          className="session-loading-announcement"
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-        >
+        <div className="session-loading-announcement">
           <LoaderCircle className="loading-spinner" size={15} aria-hidden="true" />
-          <span>
-            {loadingAction === 'create'
-              ? 'Creating session…'
-              : loadingAction === 'start'
-                ? 'Starting session…'
-                : loadingAction === 'end'
-                  ? 'Ending session…'
-                  : captureActionPending === 'starting'
-                    ? 'Preparing capture…'
-                    : captureActionPending === 'stopping'
-                      ? 'Stopping capture…'
-                      : captureActionPending === 'pausing'
-                        ? 'Pausing capture…'
-                        : captureActionPending === 'resuming'
-                          ? 'Resuming capture…'
-                          : 'Working…'}
-          </span>
+          <span>{loadingAnnouncement}</span>
         </div>
       )}
-      <div className={`session-status status-${status}`} role="status" aria-label="Session status">
+      <div className={`session-status status-${status}`} aria-label="Session status">
         <StatusIcon size={15} aria-hidden="true" />
         <span>{statusLabel}</span>
       </div>
@@ -246,7 +290,6 @@ export function SessionControls({
       )}
       {error && (
         <div
-          ref={sessionErrorRef}
           className="session-error"
           data-failure-kind={
             error.code === 'network-error'
@@ -257,11 +300,10 @@ export function SessionControls({
                   ? 'http'
                   : undefined
           }
-          role="alert"
-          aria-live="assertive"
           tabIndex={-1}
         >
           <p>
+            <CircleAlert size={14} aria-hidden="true" />
             {failedAction === 'create'
               ? 'Couldn’t create session.'
               : failedAction === 'start'
@@ -302,9 +344,7 @@ export function SessionControls({
                 Retry
               </button>
               {isRetrying && (
-                <span className="session-retry-status" role="status" aria-live="polite">
-                  Retrying…
-                </span>
+                <span className="session-retry-status">Retrying…</span>
               )}
             </div>
           )}
@@ -312,19 +352,14 @@ export function SessionControls({
       )}
       <div
         className={`capture-status-indicator capture-status-${captureStatus}`}
-        role="status"
-        aria-live="off"
-        aria-atomic="true"
         aria-label="Capture status"
       >
         <CaptureStatusIcon size={18} aria-hidden="true" />
         <strong>{captureStatusLabel}</strong>
       </div>
-      <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
-        {captureAnnouncement}
-      </div>
       {captureError && (
-        <span ref={captureErrorRef} role="alert" aria-live="assertive" tabIndex={-1}>
+        <span className="capture-error">
+          <CircleAlert size={14} aria-hidden="true" />
           {captureError}
         </span>
       )}

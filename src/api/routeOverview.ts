@@ -60,11 +60,11 @@ export const apiCapabilities: readonly ApiCapability[] = [
   {
     id: 'tool-execution',
     name: 'Tool execution',
-    status: 'blocked',
-    statusLabel: 'Blocked',
+    status: 'mock-only',
+    statusLabel: 'Mock-only',
     endpoint: 'Backend executor boundary',
     reason:
-      'Blocked on approval contract completion and real executor integration; no verification of zero execution count on user rejection.',
+      'The live pipeline and approval routes reach the backend WorkflowGateway; the supplied backend uses a mock executor with no external tool side effects.',
   },
   {
     id: 'approvals',
@@ -73,7 +73,7 @@ export const apiCapabilities: readonly ApiCapability[] = [
     statusLabel: 'Degraded',
     endpoint: 'POST /api/v1/approvals',
     reason:
-      'Typed decision submission (Approve/Reject) is live over HTTP with an accessible UI dialog, but the backend route returns mock status without workflow executor connection.',
+      'The UI submits decisions to the backend approval route, which resolves them through its mock WorkflowGateway; no external workflow executor or durable production action is connected.',
   },
   {
     id: 'session-retrieval',
@@ -100,8 +100,8 @@ export const apiRouteStatuses: Readonly<Record<(typeof apiRouteOverview)[number]
   Context: 'No screen data sent; privacy route not integrated',
   Chat: 'Not connected to the backend',
   'Agent planning': 'Pipeline reasoning events are integrated',
-  'Tool execution': 'Mock route not called by UI; approval safety unverified',
-  Approvals: 'Typed decision submission available; workflow/executor safety unverified',
+  'Tool execution': 'Backend WorkflowGateway is connected; tool effects are mock-only',
+  Approvals: 'Decision submission uses the backend mock WorkflowGateway',
   'Session retrieval': 'Integrated: session lifecycle and SSE replay',
   Health: 'Integrated',
 };

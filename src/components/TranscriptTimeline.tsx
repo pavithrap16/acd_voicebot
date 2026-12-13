@@ -1,10 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
-import { AudioLines, Bot, CheckCircle2, Gauge, PencilLine, UserRound } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import {
+  AudioLines,
+  Bot,
+  CheckCircle2,
+  CircleAlert,
+  Gauge,
+  PencilLine,
+  UserRound,
+} from 'lucide-react';
 import { upsertTranscriptEvent } from '../stores/transcriptStore';
 import type { TranscriptEvent } from '../types';
+import { useLiveRegions } from './liveRegionContext';
 
 type TranscriptTimelineProps = {
   events: readonly TranscriptEvent[];
+  isSimulated?: boolean;
 };
 
 function formatTimestamp(timestamp: string): string {
@@ -44,6 +54,15 @@ function FinalTranscriptLabel() {
   );
 }
 
+function SimulatedTranscriptLabel() {
+  return (
+    <span className="transcript-simulated-label">
+      <CircleAlert size={10} aria-hidden="true" />
+      Simulated
+    </span>
+  );
+}
+
 function ConfidenceLabel({ confidence }: { confidence: number }) {
   const percentage = Math.round(confidence * 100);
 
@@ -63,12 +82,12 @@ function compareEvents(a: TranscriptEvent, b: TranscriptEvent): number {
   return 0;
 }
 
-export function TranscriptTimeline({ events }: TranscriptTimelineProps) {
+export function TranscriptTimeline({ events, isSimulated = false }: TranscriptTimelineProps) {
   const timelineRef = useRef<HTMLDivElement>(null);
   const previousEventsRef = useRef(events);
   const hasMountedRef = useRef(false);
   const announcementTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [announcement, setAnnouncement] = useState('');
+  const { announceStatus } = useLiveRegions();
 
   useEffect(() => {
     if (!hasMountedRef.current) {
@@ -81,6 +100,7 @@ export function TranscriptTimeline({ events }: TranscriptTimelineProps) {
       previousEventsRef.current.map((event) => [event.segmentId, event]),
     );
     const changedEvents = events.filter((event) => {
+      if (!event.isFinal || event.type === 'system') return false;
       const previousEvent = previousEventsBySegment.get(event.segmentId);
       return (
         !previousEvent ||
@@ -104,24 +124,18 @@ export function TranscriptTimeline({ events }: TranscriptTimelineProps) {
       const previousEvent = previousEventsBySegment.get(latestChangedEvent.segmentId);
       const isRevision =
         previousEvent !== undefined &&
+        previousEvent.isFinal &&
         (latestChangedEvent.revision > previousEvent.revision ||
           latestChangedEvent.revisedAt !== previousEvent.revisedAt);
       const updateAnnouncement = isRevision
-        ? `${speakerLabel}, transcript revised: ${latestChangedEvent.text}`
-        : latestChangedEvent.isFinal
-          ? `${speakerLabel}: ${latestChangedEvent.text}`
-          : `${speakerLabel}, interim transcript: ${latestChangedEvent.text}`;
-
-      if (latestChangedEvent.isFinal) {
-        setAnnouncement(updateAnnouncement);
-      } else {
-        announcementTimerRef.current = setTimeout(() => {
-          setAnnouncement(updateAnnouncement);
-          announcementTimerRef.current = null;
-        }, 800);
-      }
+        ? `Transcript revised. ${speakerLabel}: ${latestChangedEvent.text}`
+        : `${speakerLabel}: ${latestChangedEvent.text}`;
+      announcementTimerRef.current = setTimeout(() => {
+        announceStatus(updateAnnouncement);
+        announcementTimerRef.current = null;
+      }, 300);
     }
-  }, [events]);
+  }, [announceStatus, events]);
 
   useEffect(() => {
     const timeline = timelineRef.current;
@@ -145,7 +159,7 @@ export function TranscriptTimeline({ events }: TranscriptTimelineProps) {
 
   if (events.length === 0) {
     return (
-      <div className="empty-transcript" role="status">
+      <div className="empty-transcript">
         <span className="empty-icon">
           <AudioLines size={20} aria-hidden="true" />
         </span>
@@ -160,15 +174,6 @@ export function TranscriptTimeline({ events }: TranscriptTimelineProps) {
 
   return (
     <>
-      <div
-        className="visually-hidden"
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        aria-label="Transcript updates"
-      >
-        {announcement}
-      </div>
       <div
         ref={timelineRef}
         className="transcript-scroll-region"
@@ -198,6 +203,7 @@ export function TranscriptTimeline({ events }: TranscriptTimelineProps) {
                   {event.confidence !== undefined && (
                     <ConfidenceLabel confidence={event.confidence} />
                   )}
+                  {isSimulated && <SimulatedTranscriptLabel />}
                   <time dateTime={event.timestamp}>{formatTimestamp(event.timestamp)}</time>
                 </div>
               ) : (
@@ -216,6 +222,7 @@ export function TranscriptTimeline({ events }: TranscriptTimelineProps) {
                       {event.confidence !== undefined && (
                         <ConfidenceLabel confidence={event.confidence} />
                       )}
+                      {isSimulated && <SimulatedTranscriptLabel />}
                       {!event.isFinal ? (
                         <span className="transcript-interim-label">Listening · interim</span>
                       ) : (

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import {
   AudioLines,
   CircleAlert,
@@ -11,6 +11,7 @@ import {
 import type { NetworkStatus } from '../services/sessionService';
 import type { ClientMode } from '../api/client';
 import { DEMO_BANNER_TEXT, LIVE_INDICATOR_TEXT } from './ModeBanner';
+import { useLiveRegions } from './liveRegionContext';
 
 type AppShellProps = {
   children: ReactNode;
@@ -33,28 +34,35 @@ export function AppShell({
   const modePresentation = {
     demo: {
       label: 'DEMO MODE',
-      description: `: simulated data, not real backend enforcement — Local simulated workspace — runs with no backend URL and no API keys. Simulated, not real backend enforcement.`,
+      description: `${DEMO_BANNER_TEXT} — Local simulated workspace — runs with no backend URL and no API keys.`,
     },
     live: {
       label: LIVE_INDICATOR_TEXT,
       description:
-        'Live session and event-stream transport only; approval and tool execution are not connected. Errors never fall back to mock.',
+        'Session, event-stream, pipeline, and approval requests use the configured backend. Tool effects depend on backend implementation; errors never fall back to demo.',
     },
   }[mode];
   void DEMO_BANNER_TEXT;
   const previousNetworkStatus = useRef(networkStatus);
-  const [networkAnnouncement, setNetworkAnnouncement] = useState('');
+  const { announceAlert, announceStatus, clearAlert } = useLiveRegions();
 
   useEffect(() => {
     if (previousNetworkStatus.current !== networkStatus) {
-      setNetworkAnnouncement(
-        mode === 'live' && networkStatus === 'online'
-          ? 'Connection restored. Session actions are available.'
-          : '',
-      );
+      if (networkStatus === 'offline') {
+        announceAlert(
+          mode === 'live'
+            ? 'You’re offline. Session actions will resume when the connection returns.'
+            : 'The simulated network is offline.',
+        );
+      } else {
+        clearAlert();
+        if (mode === 'live') {
+          announceStatus('Connection restored. Session actions are available.');
+        }
+      }
       previousNetworkStatus.current = networkStatus;
     }
-  }, [mode, networkStatus]);
+  }, [announceAlert, announceStatus, clearAlert, mode, networkStatus]);
 
   return (
     <div className="app-shell">
@@ -85,7 +93,6 @@ export function AppShell({
           type="button"
           aria-label="New session"
           aria-busy={isCreatingSession}
-          aria-live="polite"
           onClick={onNewSession}
           disabled={isSessionLoading}
         >
@@ -141,16 +148,7 @@ export function AppShell({
       <div className="workspace">
         <header className="topbar" aria-busy={isCreatingSession}>
           <div className={`mock-mode-banner${isLiveOffline ? ' mock-mode-banner-offline' : ''}`}>
-            <div
-              className="visually-hidden"
-              role="status"
-              aria-live="polite"
-              aria-atomic="true"
-              aria-label="Network recovery"
-            >
-              {networkAnnouncement}
-            </div>
-            <div className="mock-mode-status" role="status" aria-label="Application mode">
+            <div className="mock-mode-status" aria-label="Application mode">
               {mode === 'live' ? (
                 <Sparkles size={13} aria-hidden="true" />
               ) : (
@@ -160,17 +158,9 @@ export function AppShell({
               <strong>{modePresentation.label}</strong>
               <span>{modePresentation.description}</span>
             </div>
-            {isCreatingSession && (
-              <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
-                Creating session…
-              </div>
-            )}
             {isLiveOffline && (
               <div
                 className="offline-status"
-                role="status"
-                aria-live="polite"
-                aria-atomic="true"
                 aria-label="Network status"
               >
                 <CircleAlert size={14} aria-hidden="true" />

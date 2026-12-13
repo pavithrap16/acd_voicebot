@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { CircleAlert, LoaderCircle, Mic, Square, Upload } from 'lucide-react';
+import {
+  CheckCircle2,
+  CircleAlert,
+  LoaderCircle,
+  Mic,
+  MicOff,
+  Square,
+  Upload,
+} from 'lucide-react';
 import { createActionRequestKey, type ApiClient } from '../api/client';
 import type { IdempotencyKey } from '../api/contracts';
 import {
@@ -8,6 +16,7 @@ import {
   startPcmAudioCapture,
 } from '../services/audioCaptureService';
 import type { PcmAudioCapture } from '../services/audioCaptureService';
+import { useLiveRegions } from './liveRegionContext';
 
 type CaptureState =
   'idle' | 'requesting' | 'recording' | 'preparing' | 'ready' | 'uploading' | 'result' | 'error';
@@ -42,7 +51,6 @@ export function LiveVoiceCapturePanel({
   const recordedPcmRef = useRef<Uint8Array | null>(null);
   const uploadInFlightRef = useRef(false);
   const uploadIdempotencyKeyRef = useRef<IdempotencyKey | null>(null);
-  const voiceStatusRef = useRef<HTMLDivElement>(null);
   const transcriptHeadingRef = useRef<HTMLHeadingElement>(null);
   const previousCaptureStateRef = useRef<CaptureState>(captureState);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -51,6 +59,7 @@ export function LiveVoiceCapturePanel({
   const currentSessionIdRef = useRef(sessionId);
   const previousSessionIdRef = useRef(sessionId);
   const onListeningChangeRef = useRef(onListeningChange);
+  const { announceAlert, announceStatus, clearAlert } = useLiveRegions();
   currentSessionIdRef.current = sessionId;
   onListeningChangeRef.current = onListeningChange;
 
@@ -65,12 +74,24 @@ export function LiveVoiceCapturePanel({
     onListeningChangeRef.current?.(captureState === 'recording');
     const previous = previousCaptureStateRef.current;
     previousCaptureStateRef.current = captureState;
-    if (captureState === 'result' && previous !== 'result') {
-      transcriptHeadingRef.current?.focus();
-    } else if (captureState === 'error' && previous !== 'error') {
-      voiceStatusRef.current?.focus();
+    if (captureState !== previous) {
+      if (captureState === 'requesting') {
+        clearAlert();
+        announceStatus('Requesting microphone permission.');
+      }
+      else if (captureState === 'recording') announceStatus('Recording started.');
+      else if (captureState === 'preparing') announceStatus('Preparing audio for review.');
+      else if (captureState === 'ready') announceStatus('Audio ready for review.');
+      else if (captureState === 'uploading') announceStatus('Uploading audio for transcription.');
+      else if (captureState === 'result') {
+        clearAlert();
+        announceStatus('Transcription complete.');
+        transcriptHeadingRef.current?.focus();
+      } else if (captureState === 'error') {
+        announceAlert(errorMessage ?? 'The audio request failed.');
+      }
     }
-  }, [captureState]);
+  }, [announceAlert, announceStatus, clearAlert, captureState, errorMessage]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -268,12 +289,7 @@ export function LiveVoiceCapturePanel({
       </p>
 
       <div
-        ref={voiceStatusRef}
         className={`live-voice-status live-voice-status-${captureState}`}
-        role={captureState === 'error' ? 'alert' : 'status'}
-        aria-live={captureState === 'error' ? 'assertive' : 'polite'}
-        aria-atomic="true"
-        tabIndex={captureState === 'error' ? -1 : undefined}
       >
         {captureState === 'requesting' ? (
           <>
@@ -291,26 +307,42 @@ export function LiveVoiceCapturePanel({
             Preparing local audio…
           </>
         ) : captureState === 'ready' ? (
-          durationLimitReached ? (
-            '20-second limit reached. Audio is ready for your review.'
-          ) : (
-            'Recording stopped. Audio remains local until you upload or discard it.'
-          )
+          <>
+            <CheckCircle2 size={15} aria-hidden="true" />
+            {durationLimitReached
+              ? '20-second limit reached. Audio is ready for your review.'
+              : 'Recording stopped. Audio remains local until you upload or discard it.'}
+          </>
         ) : captureState === 'uploading' ? (
           <>
             <LoaderCircle className="loading-spinner" size={15} aria-hidden="true" />
             Uploading audio to the configured backend…
           </>
         ) : captureState === 'result' ? (
-          'Backend transcription response received.'
+          <>
+            <CheckCircle2 size={15} aria-hidden="true" />
+            Backend transcription response received.
+          </>
         ) : captureState === 'error' ? (
-          errorMessage
+          <>
+            <CircleAlert size={15} aria-hidden="true" />
+            {errorMessage}
+          </>
         ) : !sessionId ? (
-          'Start a live session before recording audio.'
+          <>
+            <MicOff size={15} aria-hidden="true" />
+            Start a live session before recording audio.
+          </>
         ) : !client.runPipeline ? (
-          'The configured client does not support audio upload.'
+          <>
+            <CircleAlert size={15} aria-hidden="true" />
+            The configured client does not support audio upload.
+          </>
         ) : (
-          'Microphone off. No audio is being recorded or transmitted.'
+          <>
+            <MicOff size={15} aria-hidden="true" />
+            Microphone off. No audio is being recorded or transmitted.
+          </>
         )}
       </div>
 

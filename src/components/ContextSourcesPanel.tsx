@@ -1,5 +1,6 @@
 import { FileText, Monitor, MoreHorizontal, StickyNote } from 'lucide-react';
 import type { ContextSource } from '../models/session';
+import { useLiveRegions } from './liveRegionContext';
 
 type ContextSourcesPanelProps = Readonly<{
   sources: readonly ContextSource[];
@@ -21,6 +22,8 @@ function SourceTypeIcon({ type }: { type: ContextSource['type'] }) {
 }
 
 export function ContextSourcesPanel({ sources, onToggleSource }: ContextSourcesPanelProps) {
+  const { announceStatus } = useLiveRegions();
+
   return (
     <section className="panel context-panel" aria-labelledby="context-heading">
       <div className="panel-heading">
@@ -50,9 +53,6 @@ export function ContextSourcesPanel({ sources, onToggleSource }: ContextSourcesP
                   <span
                     id={`${source.id}-sharing-state`}
                     className="context-source-sharing-state"
-                    role="status"
-                    aria-live="polite"
-                    aria-atomic="true"
                   >
                     {source.enabled
                       ? 'Screen context simulation is on. Simulated, not real backend enforcement; no screen contents are captured or shared.'
@@ -72,7 +72,15 @@ export function ContextSourcesPanel({ sources, onToggleSource }: ContextSourcesP
                   }
                   aria-checked={source.enabled}
                   checked={source.enabled}
-                  onChange={(event) => onToggleSource(source.id, event.currentTarget.checked)}
+                  onChange={(event) => {
+                    const enabled = event.currentTarget.checked;
+                    onToggleSource(source.id, enabled);
+                    announceStatus(
+                      source.type === 'screen'
+                        ? `Screen context simulation ${enabled ? 'on' : 'off'}. No screen contents are captured or shared.`
+                        : `${source.label} source ${enabled ? 'enabled' : 'disabled'}.`,
+                    );
+                  }}
                 />
                 <span className="context-switch-track" aria-hidden="true">
                   <span className="context-switch-thumb" />
@@ -86,7 +94,7 @@ export function ContextSourcesPanel({ sources, onToggleSource }: ContextSourcesP
           ))}
         </ul>
       ) : (
-        <p className="context-empty" role="status">
+        <p className="context-empty">
           No context sources are available for this session.
         </p>
       )}

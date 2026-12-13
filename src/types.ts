@@ -93,8 +93,3 @@ export type SessionStreamMessage = Readonly<{
   relatedEvents?: readonly SessionStreamEvent[];
   approvalRequest?: PendingApprovalRequest;
 }>;
-
-export type DemoWorkspace = {
-  sessionName: string;
-  transcript: TranscriptEvent[];
-};

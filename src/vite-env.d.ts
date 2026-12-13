@@ -15,6 +15,7 @@ interface ImportMetaEnv {
   readonly VITE_API_DEMO_SCENARIO?: 'completion' | 'rejection' | 'timeout-recovery'; // MOCK-ONLY ASSUMPTION: confirm with backend
   readonly VITE_API_BACKEND_MOCK_REPLAY?: 'disconnect-once'; // MOCK-ONLY ASSUMPTION: confirm with backend
   readonly VITE_API_DEMO_STREAM?: 'fixture' | 'events'; // MOCK-ONLY ASSUMPTION: confirm with backend
+  readonly VITE_API_DEMO_EXECUTION_TRACE?: '0' | '1';
 }
 
 interface ImportMeta {

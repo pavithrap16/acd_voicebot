@@ -8,6 +8,7 @@ type ClientEnvironment = Readonly<{
   VITE_API_DEMO_SCENARIO?: string; // MOCK-ONLY ASSUMPTION: confirm with backend
   VITE_API_BACKEND_MOCK_REPLAY?: string; // MOCK-ONLY ASSUMPTION: confirm with backend
   VITE_API_DEMO_STREAM?: string; // MOCK-ONLY ASSUMPTION: confirm with backend
+  VITE_API_DEMO_EXECUTION_TRACE?: string;
 }>;
 
 function isMockScenario(value: string): value is MockApiScenario {
@@ -76,6 +77,11 @@ export function resolveApiClientConfiguration(
     throw new Error(`Unsupported VITE_API_DEMO_STREAM: ${demoStream}`);
   }
 
+  const executionTrace = environment.VITE_API_DEMO_EXECUTION_TRACE;
+  if (executionTrace !== undefined && executionTrace !== '0' && executionTrace !== '1') {
+    throw new Error(`Unsupported VITE_API_DEMO_EXECUTION_TRACE: ${executionTrace}`);
+  }
+
   const configuredScenario = environment.VITE_API_MOCK_SCENARIO ?? 'success';
   const configuredDemoScenario = environment.VITE_API_DEMO_SCENARIO;
   if (configuredDemoScenario !== undefined && !isDemoScenario(configuredDemoScenario)) {
@@ -98,6 +104,7 @@ export function resolveApiClientConfiguration(
     ...(demoScenario ? { demoScenario } : {}),
     ...(replayScenario === 'disconnect-once' ? { simulateDisconnectReplay: true } : {}),
     ...(demoStream === 'events' ? { streamEvents: true } : {}),
+    ...(executionTrace === '1' ? { traceMockExecutions: true } : {}),
   };
 }
 

@@ -32,9 +32,10 @@ import type {
 
 // MOCK-ONLY ASSUMPTION: backend has not defined a client idempotency or request key format
 export type MockExecutorCall = Readonly<{
+  callCount: number;
   actionId: string;
   sessionId: string;
-  idempotencyKey?: IdempotencyKey;
+  idempotencyKey: IdempotencyKey | null;
 }>;
 
 // MOCK-ONLY ASSUMPTION: backend has not defined a client idempotency or request key format
@@ -45,7 +46,10 @@ let fallbackRequestKeyCounter = 0;
  * Callers reuse the returned key on retry of the same failed action.
  * // MOCK-ONLY ASSUMPTION: backend has not defined a client idempotency or request key format
  */
-export function createActionRequestKey(scope: string): IdempotencyKey {
+export function createActionRequestKey(scope: string, fixedSuffix?: string): IdempotencyKey {
+  if (fixedSuffix) {
+    return `req-${scope}-${fixedSuffix}`;
+  }
   const randomUuid =
     typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID() : null;
   if (randomUuid) {
@@ -132,8 +136,7 @@ export type DemoScenarioDefinition = Readonly<{
   operationSummary: string;
   inputText: string;
   summaryText: string;
-  initialFailureKind?: 'timeout';
-  initialFailureDelayMs?: number;
+  approvalTimeoutDelayMs?: number;
   executionDelayMs: number;
   outcomes: readonly string[];
   eventDelaysMs: readonly number[];
@@ -147,6 +150,7 @@ export type MockApiClientOptions = Readonly<{
   journeyOutcome?: MockJourneyOutcome;
   responses?: MockApiClientResponses;
   createId?: () => string;
+  traceMockExecutions?: boolean;
 }>;
 
 export type BackendMockApiClientOptions = MockApiClientOptions &
@@ -167,6 +171,7 @@ export type ApiClientConfiguration =
       simulateDisconnectReplay?: boolean;
       streamEvents?: boolean; // MOCK-ONLY ASSUMPTION: confirm with backend
       deferStreamUntilPipeline?: boolean; // MOCK-ONLY ASSUMPTION: confirm with backend
+      traceMockExecutions?: boolean;
     }>
   | Readonly<{ mode: 'live'; baseUrl: string }>;
 
@@ -583,8 +588,7 @@ function buildScenarioDefinition(
     summaryText: string;
     planStepTitle: string;
     planDetail: string;
-    initialFailureKind?: 'timeout';
-    initialFailureDelayMs?: number;
+    approvalTimeoutDelayMs?: number;
     executionDelayMs: number;
     outcomes: readonly string[];
     completionText?: string;
@@ -720,9 +724,8 @@ function buildScenarioDefinition(
     operationSummary: spec.operationSummary,
     inputText: spec.inputText,
     summaryText: spec.summaryText,
-    ...(spec.initialFailureKind ? { initialFailureKind: spec.initialFailureKind } : {}),
-    ...(spec.initialFailureDelayMs !== undefined
-      ? { initialFailureDelayMs: spec.initialFailureDelayMs }
+    ...(spec.approvalTimeoutDelayMs !== undefined
+      ? { approvalTimeoutDelayMs: spec.approvalTimeoutDelayMs }
       : {}),
     executionDelayMs: spec.executionDelayMs,
     outcomes: spec.outcomes,
@@ -781,7 +784,7 @@ const DEMO_SCENARIOS: Readonly<Record<DemoScenario, DemoScenarioDefinition>> = {
     scenario: 'timeout-recovery',
     label: 'Timeout recovery',
     description:
-      'First attempt times out; explicit Retry triggers second attempt that succeeds. Simulated, not real backend enforcement.',
+      'The first approval attempt times out; explicit Retry with the same request key succeeds. Simulated, not real backend enforcement.',
     sessionId: 'demo-session-timeout-recovery',
     sessionTitle: 'Risk summary — timeout recovery demo',
     createdAt: '2026-12-06T10:10:00.000Z',
@@ -795,16 +798,16 @@ const DEMO_SCENARIOS: Readonly<Record<DemoScenario, DemoScenarioDefinition>> = {
       'Mock summary after retry: dependency freeze, SSE replay test coverage, and release sign-off.',
     planStepTitle: 'Prepare recovery summary note',
     planDetail: 'Summary note prepared after explicit retry.',
-    initialFailureKind: 'timeout',
-    initialFailureDelayMs: 180,
+    // MOCK-ONLY ASSUMPTION: confirm with backend; the first approval timeout uses this fixed delay.
+    approvalTimeoutDelayMs: 180,
     executionDelayMs: 120,
     outcomes: [
-      'timeout',
-      'retry',
       'transcript',
       'plan',
       'approval',
       'approve',
+      'timeout',
+      'retry',
       'execution',
       'success',
     ],
@@ -827,6 +830,9 @@ export class MockApiClient implements ApiClient {
   private readonly responses: MockApiClientResponses;
   private readonly sessions = new Map<string, Session>();
   private readonly createId: () => string;
+  private readonly traceMockExecutions: boolean;
+  private pipelineTimeoutOnFirstAttempt: boolean;
+  protected approvalTimeoutEnabled: boolean;
   private demoScenario: DemoScenario;
   private scenarioDefinition: DemoScenarioDefinition;
   private readonly usesCustomCreateId: boolean;
@@ -835,17 +841,23 @@ export class MockApiClient implements ApiClient {
     Readonly<{ sessionId: string; status: 'pending' | 'rejected' | 'completed' }>
   >();
   protected readonly executedActionIds = new Set<string>();
+  // MOCK-ONLY ASSUMPTION: confirm with backend; mock approval idempotency results are cached in memory.
   protected readonly approvalResponsesByKey = new Map<string, ApprovalDecisionResponse>();
   private mockExecutorCallCount = 0;
   private readonly mockExecutorCalls: MockExecutorCall[] = [];
   protected hasTimedOutJourneyRequest = false;
+  protected hasTimedOutApprovalAttempt = false;
   private transientErrorReturned = false;
   private lifecycleTick = 0;
   private generatedCounter = 0;
 
   constructor(options: MockApiClientOptions = {}) {
     this.scenario = options.scenario ?? 'success';
+    this.traceMockExecutions = options.traceMockExecutions ?? false;
     this.demoScenario = normalizeDemoScenario(options.journeyOutcome ?? options.demoScenario);
+    this.pipelineTimeoutOnFirstAttempt = options.journeyOutcome === 'timeout';
+    this.approvalTimeoutEnabled =
+      options.journeyOutcome !== 'timeout' && this.demoScenario === 'timeout-recovery';
     this.scenarioDefinition = DEMO_SCENARIOS[this.demoScenario];
     this.usesCustomCreateId = Boolean(options.createId);
     this.createId =
@@ -972,8 +984,9 @@ export class MockApiClient implements ApiClient {
       );
     }
 
-    if (this.demoScenario === 'timeout-recovery' && !this.hasTimedOutJourneyRequest) {
+    if (this.pipelineTimeoutOnFirstAttempt && !this.hasTimedOutJourneyRequest) {
       this.hasTimedOutJourneyRequest = true;
+      await new Promise<void>((resolve) => setTimeout(resolve, 180));
       throw createMockTimeoutError();
     }
 
@@ -1083,8 +1096,12 @@ export class MockApiClient implements ApiClient {
       return rejectedResponse;
     }
 
+    if (this.approvalTimeoutEnabled) {
+      await this.waitForMockApprovalTimeoutRetry(request.approved);
+    }
+
     // Execution runs at most once per approved action, after passing the rejection guard above.
-    const executedResponse = this.executeMockAction(
+    const executedResponse = await this.executeMockAction(
       request.action_id,
       approval.sessionId,
       idempotencyKey,
@@ -1096,7 +1113,10 @@ export class MockApiClient implements ApiClient {
   setDemoScenario(scenario: DemoScenario): void {
     this.demoScenario = scenario;
     this.scenarioDefinition = DEMO_SCENARIOS[scenario];
+    this.pipelineTimeoutOnFirstAttempt = false;
+    this.approvalTimeoutEnabled = scenario === 'timeout-recovery';
     this.hasTimedOutJourneyRequest = false;
+    this.hasTimedOutApprovalAttempt = false;
     this.mockApprovals.clear();
     this.executedActionIds.clear();
     this.approvalResponsesByKey.clear();
@@ -1104,6 +1124,7 @@ export class MockApiClient implements ApiClient {
     this.mockExecutorCalls.length = 0;
     this.lifecycleTick = 0;
     this.generatedCounter = 0;
+    this.prepareDemoScenarioApproval();
   }
 
   getExecutionCount(): number {
@@ -1120,6 +1141,17 @@ export class MockApiClient implements ApiClient {
 
   protected getScenarioDefinition(): DemoScenarioDefinition {
     return this.scenarioDefinition;
+  }
+
+  protected async waitForMockApprovalTimeoutRetry(approved: boolean): Promise<void> {
+    if (!approved || !this.approvalTimeoutEnabled) return;
+    const delayMs = this.scenarioDefinition.approvalTimeoutDelayMs;
+    if (delayMs === undefined) return;
+
+    const firstAttempt = !this.hasTimedOutApprovalAttempt;
+    this.hasTimedOutApprovalAttempt = true;
+    await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+    if (firstAttempt) throw createMockTimeoutError();
   }
 
   protected getMockActionId(sessionId: string): string {
@@ -1146,11 +1178,48 @@ export class MockApiClient implements ApiClient {
     });
   }
 
-  protected executeMockAction(
+  protected async executeMockAction(
     actionId: string,
     sessionId: string,
     idempotencyKey?: IdempotencyKey,
-  ): ApprovalDecisionResponse {
+  ): Promise<ApprovalDecisionResponse> {
+    const executionCall: MockExecutorCall = {
+      callCount: this.mockExecutorCallCount + 1,
+      actionId,
+      sessionId,
+      idempotencyKey: idempotencyKey ?? null,
+    };
+
+    if (this.traceMockExecutions && import.meta.env.DEV) {
+      let traceResponse: Response;
+      try {
+        traceResponse = await globalThis.fetch('/__test__/mock-executions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(executionCall),
+        });
+      } catch (error) {
+        throw new ApiClientError(
+          'network',
+          undefined,
+          undefined,
+          'Trace unavailable: the mock execution could not be recorded. The action was not marked complete.',
+          error,
+        );
+      }
+      if (!traceResponse.ok) {
+        throw new ApiClientError(
+          'http',
+          traceResponse.status,
+          undefined,
+          `Trace unavailable: the mock execution could not be recorded (HTTP ${traceResponse.status}). The action was not marked complete.`,
+        );
+      }
+    }
+
+    this.mockExecutorCallCount += 1;
+    this.mockExecutorCalls.push(executionCall);
+
     const completionResponse: ApprovalDecisionResponse = {
       action_id: actionId,
       status: 'simulated_completed',
@@ -1161,12 +1230,6 @@ export class MockApiClient implements ApiClient {
       return completionResponse;
     }
     this.executedActionIds.add(actionId);
-    this.mockExecutorCallCount += 1;
-    this.mockExecutorCalls.push({
-      actionId,
-      sessionId,
-      ...(idempotencyKey ? { idempotencyKey } : {}),
-    });
     this.mockApprovals.set(actionId, {
       sessionId,
       status: 'completed',
@@ -1231,7 +1294,10 @@ type BackendMockStreamRun = {
 export class BackendMockApiClient extends MockApiClient {
   private readonly eventListeners = new Map<string, Set<SessionEventStreamHandlers>>();
   private readonly streamRuns = new Map<string, BackendMockStreamRun>();
-  private readonly pendingPipelineStreams = new Map<string, string>();
+  private readonly pendingPipelineStreams = new Map<
+    string,
+    { actionId: string; transcript: string }
+  >();
   private readonly executionTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private nextEventId = 1;
   private readonly nextSequenceBySession = new Map<string, number>();
@@ -1313,9 +1379,17 @@ export class BackendMockApiClient extends MockApiClient {
     const definition = this.getScenarioDefinition();
     const actionId = String(response.workflow.action_id);
     if (this.eventListeners.get(request.session_id)?.size) {
-      this.emitScenarioEventsForSession(request.session_id, actionId, definition);
+      this.emitScenarioEventsForSession(
+        request.session_id,
+        actionId,
+        definition,
+        response.transcript,
+      );
     } else {
-      this.pendingPipelineStreams.set(request.session_id, actionId);
+      this.pendingPipelineStreams.set(request.session_id, {
+        actionId,
+        transcript: response.transcript,
+      });
     }
     return response;
   }
@@ -1370,9 +1444,23 @@ export class BackendMockApiClient extends MockApiClient {
       return response;
     }
 
+    if (this.approvalTimeoutEnabled) {
+      await this.waitForMockApprovalTimeoutRetry(request.approved);
+    }
+
     const definition = this.getScenarioDefinition();
     const executionStartTime = new Date(definition.baseTimestampMs + 6000).toISOString();
     const executionCompleteTime = new Date(definition.baseTimestampMs + 7000).toISOString();
+    this.emitSessionEvent(approval.sessionId, {
+      type: 'workflow',
+      id: `demo-${definition.scenario}-approved-${request.action_id}`,
+      workflowId: `demo-${definition.scenario}-wf`,
+      stepId: request.action_id,
+      stepTitle: definition.toolName,
+      status: 'succeeded',
+      timestamp: executionStartTime,
+      detail: 'Approval decision recorded.',
+    });
     this.emitSessionEvent(approval.sessionId, {
       type: 'workflow',
       id: `demo-${definition.scenario}-exec-start-${request.action_id}`,
@@ -1384,15 +1472,31 @@ export class BackendMockApiClient extends MockApiClient {
       detail: 'Executing the approved action…',
     });
 
-    const timer = setTimeout(() => {
-      this.executionTimers.delete(request.action_id);
-      if (!this.eventListeners.get(approval.sessionId)?.size) return;
-      if (this.executedActionIds.has(request.action_id)) return;
-      const execResult = this.executeMockAction(
+    let execResult: ApprovalDecisionResponse;
+    try {
+      execResult = await this.executeMockAction(
         request.action_id,
         approval.sessionId,
         idempotencyKey,
       );
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : 'Trace unavailable: mock execution trace failed.';
+      this.emitSessionEvent(approval.sessionId, {
+        type: 'workflow',
+        id: `demo-${definition.scenario}-exec-failed-${request.action_id}`,
+        workflowId: `demo-${definition.scenario}-wf`,
+        stepId: 'tool-execution',
+        stepTitle: `${definition.toolName} execution`,
+        status: 'failed',
+        timestamp: executionStartTime,
+        detail: errorMessage,
+      });
+      throw error;
+    }
+    const timer = setTimeout(() => {
+      this.executionTimers.delete(request.action_id);
+      if (!this.eventListeners.get(approval.sessionId)?.size) return;
       this.emitSessionEvent(approval.sessionId, {
         type: 'workflow',
         id: `demo-${definition.scenario}-exec-done-${request.action_id}`,
@@ -1429,13 +1533,14 @@ export class BackendMockApiClient extends MockApiClient {
     listeners.add(handlers);
     this.eventListeners.set(request.session_id, listeners);
     handlers.onStatusChange?.('connected');
-    const pendingActionId = this.pendingPipelineStreams.get(request.session_id);
-    if (pendingActionId) {
+    const pendingPipeline = this.pendingPipelineStreams.get(request.session_id);
+    if (pendingPipeline) {
       this.pendingPipelineStreams.delete(request.session_id);
       this.emitScenarioEventsForSession(
         request.session_id,
-        pendingActionId,
+        pendingPipeline.actionId,
         this.getScenarioDefinition(),
+        pendingPipeline.transcript,
       );
     } else if (!this.deferStreamUntilPipeline) {
       this.startDemoStream(request.session_id, this.getStoredSession(request.session_id)?.title);
@@ -1454,6 +1559,7 @@ export class BackendMockApiClient extends MockApiClient {
     sessionId: string,
     actionId: string,
     definition: DemoScenarioDefinition,
+    transcript: string,
   ): void {
     this.stopDemoStream(sessionId);
     const run: BackendMockStreamRun = {
@@ -1478,6 +1584,11 @@ export class BackendMockApiClient extends MockApiClient {
               ...template.event,
               stepId: actionId,
             }
+          : template.event.type === 'user' && template.event.isFinal
+            ? {
+                ...template.event,
+                text: transcript,
+              }
           : template.event;
       const approvalRequest = template.approvalRequest
         ? {
@@ -2356,6 +2467,7 @@ export function createApiClient(configuration: ApiClientConfiguration): ApiClien
       demoScenario: configuration.demoScenario,
       simulateDisconnectReplay: configuration.simulateDisconnectReplay,
       deferStreamUntilPipeline: configuration.deferStreamUntilPipeline ?? !shouldStreamImmediately,
+      traceMockExecutions: configuration.traceMockExecutions,
     });
   }
   // Guard: Live mode must always construct HttpApiClient and never fall back to mock clients.

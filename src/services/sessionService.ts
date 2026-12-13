@@ -35,6 +35,7 @@ export type SessionService = Readonly<{
   ): Promise<SessionServiceResult<Session>>;
   startSession(sessionId: string, startedAt?: Date): Promise<SessionServiceResult<Session>>;
   endSession(sessionId: string, endedAt?: Date): Promise<SessionServiceResult<Session>>;
+  syncSession(session: Session): Promise<SessionServiceResult<Session>>;
   recordCaptureEvent(
     sessionId: string,
     event: CaptureLifecycleEvent,
@@ -219,6 +220,20 @@ export function createMockSessionService({
     };
   }
 
+  async function syncSession(session: Session): Promise<SessionServiceResult<Session>> {
+    const existing = sessions.get(session.id);
+    const merged: Session = existing
+      ? {
+          ...session,
+          captureState: session.status === 'ended' ? 'ended' : existing.captureState,
+          contextPanel: existing.contextPanel,
+        }
+      : session;
+    sessions.set(merged.id, merged);
+    await delay();
+    return { ok: true, data: merged };
+  }
+
   function setNetworkStatus(status: NetworkStatus): void {
     networkStatus = status;
   }
@@ -231,6 +246,7 @@ export function createMockSessionService({
     createSession,
     startSession,
     endSession,
+    syncSession,
     recordCaptureEvent,
     renameSession,
     setContextSourceEnabled,

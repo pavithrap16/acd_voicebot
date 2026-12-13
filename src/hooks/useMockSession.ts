@@ -115,16 +115,18 @@ export function useMockSession(
       if (!remoteLifecycle) return service.createSession(title, id, createdAt);
       try {
         const backendSession = await remoteLifecycle.createSession({ title }, { idempotencyKey });
-        return service.createSession(
-          backendSession.title,
-          backendSession.id,
-          new Date(backendSession.createdAt),
-        );
+        return await service.syncSession(backendSession);
       } catch (error) {
         return backendError(error);
       }
     };
-    return perform('create', createOperation, optimisticSession, retryingTimeout);
+    const result = await perform('create', createOperation, optimisticSession, retryingTimeout);
+    if (result?.ok) {
+      captureServiceRef.current = null;
+      setPendingCaptureAction(null);
+      setCaptureError(null);
+    }
+    return result;
   }
 
   async function startSession(
@@ -151,11 +153,11 @@ export function useMockSession(
             async () => {
               if (!remoteLifecycle) return service.startSession(targetSession.id);
               try {
-                await remoteLifecycle.startSession(
+                const backendSession = await remoteLifecycle.startSession(
                   { session_id: targetSession.id },
                   { idempotencyKey },
                 );
-                return service.startSession(targetSession.id);
+                return await service.syncSession(backendSession);
               } catch (error) {
                 return backendError(error);
               }
@@ -208,8 +210,11 @@ export function useMockSession(
       async () => {
         if (!remoteLifecycle) return service.endSession(session.id, endedAt);
         try {
-          await remoteLifecycle.endSession({ session_id: session.id }, { idempotencyKey });
-          return service.endSession(session.id, endedAt);
+          const backendSession = await remoteLifecycle.endSession(
+            { session_id: session.id },
+            { idempotencyKey },
+          );
+          return await service.syncSession(backendSession);
         } catch (error) {
           return backendError(error);
         }

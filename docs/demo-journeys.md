@@ -28,25 +28,35 @@ described as a real persisted note.
 | 7. Mock execution      | `WorkflowProgress` marks `Save summary as note` as running, then succeeded when the mock executor returns. The mock action has no external side effect or persistence.                                                                    | `Saving note…`, then `Save summary as note` — `Succeeded`                                                               | Polite status announcement: `Saving the summary as a note.` On completion: `Demo note created. No note was persisted.`                                                                                                            |
 | 8. Success result      | `TranscriptTimeline` shows the final summary and an explicit demo-only result. `WorkflowProgress` shows all steps succeeded.                                                                                                              | `Summary ready — saved in demo only. No note was persisted.`                                                            | Polite completion announcement: `Summary ready. Saved in demo only; no note was persisted.`                                                                                                                                       |
 
-Use one concise live announcement per state change; do not make the entire changing workflow list
-a live region. Keep transcript announcements in `TranscriptTimeline` and workflow/approval/save
-announcements in a separate polite status region so assistive technology does not repeatedly read
-the whole page.
+The app now keeps one shared `Application updates` polite status region and one
+`Application errors` assertive alert region mounted at the application root. The transcript
+announces only newly finalized or revised user/assistant segments; interim speech is silent.
+Workflow updates are announced on step-status changes, not detail-text changes. Both channels
+debounce rapid updates and suppress immediate duplicates. Visible component status text remains
+available without adding more live regions.
 
 ### Journey 1 implementation notes
 
 - The interim and final transcript wording above is chosen to match `TranscriptTimeline`'s current
   live-announcement behavior. Final text following an interim revision is announced as a
   transcript revision.
-- `WorkflowProgress` currently renders step statuses but does not provide a live announcement
-  region. Add a concise status region for workflow updates rather than placing `aria-live` on the
-  whole list.
+- `WorkflowProgress` announces step-status changes through the shared polite region rather than
+  placing `aria-live` on the whole list.
 - The current approval preview is not a dialog, is not connected to the workflow, and explicitly
   sends no decision and executes no tool. The demo path needs a clearly isolated mock executor;
   it must not be presented as backend approval or real note persistence.
 - The current composer is disabled and the existing mock stream uses an unrelated agenda request.
   Add this journey's request and deterministic transcript/workflow fixtures before treating the
   path as implemented.
+- The request input has an accessible name; an empty send attempt displays a field-level error,
+  links it with `aria-describedby`, marks the field invalid, and returns focus to the input.
+- Approval controls expose action-specific accessible names, including the operation summary (for
+  example, `Approve action: Save the summary as a note.`).
+- Session, capture, connection, API, workflow, and capability statuses use visible text and an icon;
+  color is supplementary. The browser check measures status and risk text at 4.5:1 or higher and
+  their component boundaries at 3:1 or higher, including disabled controls and the demo banner.
+- Forced-colors mode uses system colors and a visible focus outline. Reduced-motion mode disables
+  animations, including loading spinners.
 
 ## Journey 2: rejected approval
 

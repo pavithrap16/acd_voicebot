@@ -40,7 +40,7 @@ $env:VITE_API_DEMO_SCENARIO = 'completion' # or 'rejection' | 'timeout-recovery'
 
 ### Persistent Demo Mode Banner
 
-Whenever the app is running in `'demo'` mode, an accessible banner (`role="note"` and status `role="status"` in the workspace bar) is displayed persistently across:
+Whenever the app is running in `'demo'` mode, an accessible banner (`role="note"`) is displayed persistently across the workspace, approval, results, and developer panels. The workspace mode label is not itself a live region; progress and failures use the shared `Application updates` and `Application errors` regions:
 
 - The workspace header bar (`Application mode`)
 - Approval preview & approval result (`Tool approval`)

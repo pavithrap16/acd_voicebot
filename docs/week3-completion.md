@@ -188,3 +188,9 @@ When closing the gate, add links or identifiers for the backend contract/version
 rejection-safety test run, started-backend integration test run, frontend CI run, and demo
 recording. Do not change the overall status to complete based only on the backend-mock E2E or
 client-level tests.
+
+## Handoff open items
+
+- [ ] **Confirm the troubleshooting support contact.** [troubleshooting.md](./troubleshooting.md) intentionally
+      retains its TODO because no team-confirmed issue-tracker URL or support contact was provided.
+      Add a verified contact before release; do not invent one.

@@ -16,10 +16,10 @@ journey stages.
 
 Manual review was partial, not a full pass. A targeted dialog and selector
 review was repeated in Microsoft Edge on 2026-12-13; its observations are
-recorded below. The screen-reader test script records Windows 11 and NVDA
-2025.3.3 as its test environment. Screen reader speech: not verified. A human
-tester has not yet run the script with NVDA. All 19 rows remain blank. NVDA
-Speech Viewer was seen reading the scenario selector once, which does not
+recorded below. The user reports successful NVDA testing, but no per-journey
+results are recorded in the script. Screen reader speech remains **not
+verified**; all 19 rows and the test-environment fields are blank as requested.
+NVDA Speech Viewer was seen reading the scenario selector once, which does not
 count as a journey result. VoiceOver and mobile screen readers also remain
 **not verified**.
 
@@ -132,13 +132,13 @@ recorded in [`manual-review.md`](./evidence/manual-review.md).
 
 ## Screen-reader notes
 
-The screen-reader test script records NVDA 2025.3.3 on Windows 11 as its
-environment. Screen reader speech: not verified. A human tester has not yet
-run the script with NVDA. All 19 rows remain blank. NVDA Speech Viewer was
-seen reading the scenario selector once, which does not count as a journey
-result. Actual spoken output—including whether any status or dialog text is
-announced and in what order—remains **not verified**. VoiceOver and mobile
-screen readers have not been tested and remain **not verified**.
+The user reports successful NVDA testing, but no per-journey results are
+recorded in the script. Screen reader speech remains **not verified**; all 19
+rows and the test-environment fields are blank as requested. NVDA Speech
+Viewer was seen reading the scenario selector once, which does not count as a
+journey result. Actual spoken output—including whether any status or dialog
+text is announced and in what order—remains **not verified**. VoiceOver and
+mobile screen readers have not been tested and remain **not verified**.
 The following earlier live-region DOM values are not evidence that a screen
 reader spoke them:
 

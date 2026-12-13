@@ -106,3 +106,30 @@ These are local results, not CI results. The integration run verifies the
 frontend against the backend's mock implementation; it does not verify a
 production executor or durable backend state. No browser interaction was
 performed for this fresh verification.
+
+## Latest requested verification (2026-12-13)
+
+| Command | Result |
+| --- | --- |
+| `npm run lint` | Passed |
+| `npm test -- --run` | **193 passed, 5 skipped** |
+| `npm run test:e2e` | **22 passed** in demo mode |
+| `npm run test:integration` | **5 passed** against the local mock backend |
+| `npm run build` | Passed |
+| `python -m pytest` | **70 passed** |
+| `python -m pytest tests/test_week4_approval_rejection.py tests/test_mock_gateway.py -q` | **11 passed** |
+
+The first full frontend test run under concurrent load reported **192 passed,
+1 failed, 5 skipped** because one test timed out; that test passed in isolation
+and the subsequent full suite passed with **193 passed, 5 skipped**. The first
+E2E attempt could not start because a
+stale Playwright Vite server occupied port 4173; after stopping that specific
+process, the rerun passed all **22 tests**. These results are local only.
+
+## Accessibility and backend verification limits
+
+Screen reader speech is **not verified**. VoiceOver and mobile screen readers
+are **not verified**. Backend integration results above are from mock mode
+only; they do not establish production executor safety or durable approval
+state. The backend has no separate approval-timeout route; timeout recovery is
+handled by frontend/client behavior.

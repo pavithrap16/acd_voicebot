@@ -36,11 +36,10 @@ Latest local results, recorded in
 - The axe spec reported zero violations across its nine tested journey stages.
 
 Manual accessibility review was limited to the approval dialog and scenario
-selector in Edge. The screen-reader test script records Windows 11 and NVDA
-2025.3.3 as its test environment, but all 19 journey rows remain **not
-verified** and their **Heard** cells are blank. No spoken announcement is
-verified with NVDA. VoiceOver and mobile screen readers remain **not
-verified**. See
+selector in Edge. The user reports successful NVDA testing, but no per-journey
+results are recorded; the script's environment fields and all 19 journey rows
+remain blank as requested. Screen-reader speech remains **not verified**.
+VoiceOver and mobile screen readers remain **not verified**. See
 [`accessibility-report.md`](./accessibility-report.md) for scope and details.
 
 ## Approval limitation and open items
@@ -49,10 +48,12 @@ verified**. See
   typed decision submission, but local/mock outcomes do not show that a real
   backend resolves an authoritative pending action or prevents execution
   after rejection. Demo execution counts are simulated.
-- Backend work remains pending: finalize the approval event and decision
-  contracts, define post-decision/completion event ordering and correlation,
-  wire `POST /api/v1/approvals` to the real executor, and add/run a backend
-  pytest asserting `call_count == 0` on rejection. See
+- The supplied backend's approval route was exercised in mock mode. A focused
+  backend test asserts `dispatcher.call_count == 0` after rejection, and the
+  current route tests cover duplicate, stale, and unknown decisions. This does
+  not prove safety at a real executor boundary. Production executor wiring,
+  durable decision state, and complete event correlation/order remain open.
+  See
   [`backend-handoff.md`](./backend-handoff.md).
 - Screen-reader speech remains **not verified**; execute
   [`screen-reader-test-script.md`](./screen-reader-test-script.md) with NVDA
@@ -63,8 +64,9 @@ verified**. See
   [`troubleshooting.md`](./troubleshooting.md) when one is confirmed.
   Do not substitute the repository's Issues page unless the team confirms that
   Issues is enabled and approves it for support.
-- Remote CI, PR merge, and final demo delivery are not established by these
-  local test results.
+- A secret-free CI workflow is configured, but no remote CI run is established.
+  PR merge and final demo delivery are also not established by these local
+  test results.
 
 ## Demo script: three journeys
 

@@ -2,8 +2,13 @@
 
 **Backend location inspected:** `D:\INTERNSHIP BACKEND`
 
-**Inspection mode:** read-only; no backend files were edited. The approval
-route tests were run on 2026-12-13: **10 passed**.
+The backend worktree was already dirty before this task. No existing backend
+changes were overwritten or staged. The only backend file added for this task
+is `D:\INTERNSHIP BACKEND\tests\test_week4_approval_rejection.py`, which
+asserts that a rejected action produces zero dispatcher calls. The focused
+approval tests passed: **11 passed** on 2026-12-13.
+
+The complete backend suite also passed: **70 passed** on 2026-12-13.
 
 The backend worktree was dirty on branch `RADHIKA-BACKEND` when inspected.
 These findings describe the files in that working-tree snapshot, not
@@ -83,8 +88,12 @@ necessarily the committed branch.
 5. **Backend rejection test — Status: found at**
    `D:\INTERNSHIP BACKEND\tests\test_week3_gateways_and_security.py`,
    `test_pipeline_rejection_safety_yields_zero_execution`.
-   - `D:\INTERNSHIP BACKEND\tests\test_mock_gateway.py` includes a rejection
-     check that asserts the mocked dispatch function is not called.
+   - `D:\INTERNSHIP BACKEND\tests\test_week4_approval_rejection.py` asserts
+     `dispatcher.call_count == 0` and `dispatcher.await_count == 0` after
+     rejection. The existing
+     `D:\INTERNSHIP BACKEND\tests\test_mock_gateway.py` also tests approval,
+     rejection, same-decision replay, stale opposite decisions, and unknown
+     actions in the inspected worktree.
    - This verifies the mock dispatch boundary only. It does not prove that a
      production executor, queue, scheduler, or external side effect cannot
      run after rejection. A real-executor rejection-safety test remains
@@ -92,3 +101,12 @@ necessarily the committed branch.
 
 Mock results and the existing mock-counter test do not prove backend safety
 at a real executor boundary.
+
+6. **Timeout recovery — Status: no backend approval-timeout route found.**
+   - The backend exposes `POST /api/v1/approvals`; it has no separate
+     approval-timeout endpoint. The frontend's HTTP client reports transport
+     timeouts, while its retry journey is simulated in demo mode. The live
+     frontend does not automatically retry an approval after a timeout.
+   - The backend's same-decision replay behavior is exercised by the existing
+     approval tests, but depends on in-memory state and is not durable across
+     backend restarts. No backend timeout-specific change was made.

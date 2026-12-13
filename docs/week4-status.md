@@ -25,9 +25,10 @@
   lint` and `npm run build` passed; `npm test -- --run` reported **193
   passed, 5 skipped**; `npm run test:e2e` reported **22 passed**; and
   `npm run test:integration` reported **5 passed** against the supplied
-  backend in mock mode. The backend approval-route tests reported **10
-  passed**. See [backend-integration.md](./evidence/backend-integration.md).
-  This does not verify production executor safety or CI.
+  backend in mock mode. The backend approval-route tests reported **11
+  passed**, and the full backend suite reported **70 passed**. See
+  [backend-integration.md](./evidence/backend-integration.md). This does not
+  verify production executor safety or CI.
 - Automated journeys cover normal completion, rejected approval, timeout
   recovery, keyboard operation, responsive layouts, and the mock execution
   trace failure path. The full suite includes a 200% zoom scenario. See
@@ -46,12 +47,13 @@
 
 ## Not verified
 
-- **Screen-reader speech:** Screen reader speech: not verified. A human tester
-  has not yet run the script with NVDA. All 19 rows remain blank. NVDA Speech
-  Viewer was seen reading the scenario selector once, which does not count as
-  a journey result. VoiceOver and mobile screen readers remain **not
-  verified**. Live-region DOM text and automated assertions do not verify
-  spoken output, timing, or reading order.
+- **Screen-reader speech:** Screen reader speech is **not verified**. The user
+  reports successful NVDA testing, but no per-journey results are recorded;
+  all 19 rows remain blank as requested. NVDA Speech Viewer was seen reading
+  the scenario selector once, which does not count as a journey result.
+  VoiceOver and mobile screen readers remain **not verified**. Live-region
+  DOM text and automated assertions do not verify spoken output, timing, or
+  reading order.
 - **Open item — support contact:** no team-confirmed issue-tracker URL or
   support contact was provided. The TODO remains in
   [troubleshooting.md](./troubleshooting.md) and is tracked in
@@ -60,9 +62,10 @@
   approves it for support.
 - The manual review was limited to the approval dialog and scenario selector;
   other browser/screen-reader combinations and a full manual journey were not
-  verified. No `.github/workflows` CI workflow was found, so there is no remote
-  CI run to report. PR merge and demo delivery are also not established by
-  these local checks.
+  verified. A minimal secret-free workflow is now configured at
+  `.github/workflows/ci.yml` for install, lint, unit tests, build, and demo-mode
+  E2E; it has not run remotely. PR merge and demo delivery are also not
+  established by these local checks.
 
 ## Blocked on backend
 

@@ -1467,16 +1467,27 @@ export class BackendMockApiClient extends MockApiClient {
       timestamp: executionStartTime,
       detail: 'Approval decision recorded.',
     });
-    this.emitSessionEvent(approval.sessionId, {
-      type: 'workflow',
-      id: `demo-${definition.scenario}-exec-start-${request.action_id}`,
-      workflowId: `demo-${definition.scenario}-wf`,
-      stepId: 'tool-execution',
-      stepTitle: `${definition.toolName} execution`,
-      status: 'running',
-      timestamp: executionStartTime,
-      detail: 'Executing the approved action…',
-    });
+    const emitExecutionStart = () => {
+      if (!this.eventListeners.get(approval.sessionId)?.size) return;
+      this.emitSessionEvent(approval.sessionId, {
+        type: 'workflow',
+        id: `demo-${definition.scenario}-exec-start-${request.action_id}`,
+        workflowId: `demo-${definition.scenario}-wf`,
+        stepId: 'tool-execution',
+        stepTitle: `${definition.toolName} execution`,
+        status: 'running',
+        timestamp: executionStartTime,
+        detail: 'Executing the approved action…',
+      });
+    };
+
+    const startOffsetMs = this.fastDemoDelays ? 0 : 350;
+    const completionOffsetMs = startOffsetMs + (this.fastDemoDelays ? 120 : definition.executionDelayMs);
+    if (startOffsetMs === 0) {
+      emitExecutionStart();
+    } else {
+      setTimeout(emitExecutionStart, startOffsetMs);
+    }
 
     let execResult: ApprovalDecisionResponse;
     try {
@@ -1519,7 +1530,7 @@ export class BackendMockApiClient extends MockApiClient {
           this.createStreamMessage(approval.sessionId, definition.completionEvent.event),
         );
       }
-    }, this.fastDemoDelays ? 120 : definition.executionDelayMs);
+    }, completionOffsetMs);
     this.executionTimers.set(request.action_id, timer);
 
     const approvedResponse: ApprovalDecisionResponse = {

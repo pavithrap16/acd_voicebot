@@ -1,9 +1,11 @@
 # NVDA fill-in guide
 
-This guide helps you perform the 19 steps in
-[`screen-reader-test-script.md`](./screen-reader-test-script.md). It contains
-no test results. Do not copy the expected text below into **Heard**: enter only
-the text that Speech Viewer actually displays.
+This guide documents the procedure for the 19-step NVDA walkthrough in
+[`screen-reader-test-script.md`](./screen-reader-test-script.md). A human
+tester has since completed that walkthrough on 2026-12-13, and the actual
+Speech Viewer results are recorded in the script. This guide is procedural
+reference only; do not overwrite or replace any recorded result with expected
+text.
 
 ## Before the journeys
 
@@ -22,12 +24,11 @@ the text that Speech Viewer actually displays.
    varies with the browser's starting focus. Use `Enter` to activate a button.
    In the scenario selector, `Home` selects Completion, `Home` then
    `ArrowDown` selects Rejection, and `End` selects Timeout recovery.
-4. For each row, copy only the actual Speech Viewer text into that row's blank
-   **Heard** cell. If you cannot reliably read what it says, leave the cell
-   blank and leave the row **not verified**. For transcript and dialog-detail
-   rows, the script describes variable content rather than one fixed sentence;
-   record exactly what Speech Viewer shows. Do not treat visible page text as
-   spoken text.
+4. The rows below describe the expected announcements for the recorded run.
+   The actual speech is already documented in each corresponding **Heard**
+   cell in the script. For any future rerun, record only what Speech Viewer
+   actually displays; if it cannot be read reliably, do not claim a result.
+   Do not treat visible page text as spoken text.
 
 ## Completion journey
 

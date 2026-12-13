@@ -2,10 +2,12 @@
 
 ## Summary
 
-Latest verification on **2026-12-13** passed: the unit suite reported **193
+Latest closeout verification on **2026-12-13** passed: the unit suite reported **194
 passed, 5 skipped**, the full Playwright suite reported **22 passed**, the
 isolated accessibility spec reported **3 passed**, and `npm run build` passed.
-Full console output and exit codes are recorded in
+The final closeout command results are listed in
+[`week4-completion-check.md`](./week4-completion-check.md). The earlier full
+console output and exit codes are recorded in
 [`test-run-2026-12-13.txt`](./evidence/test-run-2026-12-13.txt). The older
 [`a11y-run.txt`](./evidence/a11y-run.txt) is historical and includes an initial
 build failure that was resolved before this latest verification.

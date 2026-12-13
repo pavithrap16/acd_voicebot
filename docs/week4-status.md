@@ -29,6 +29,12 @@
   passed**, and the full backend suite reported **70 passed**. See
   [backend-integration.md](./evidence/backend-integration.md). This does not
   verify production executor safety or CI.
+- **Final closeout rerun — verified locally (2026-12-13).** `npm run lint`,
+  `npm run build`, and `npm run test:integration` passed;
+  `npm test -- --run` reported **194 passed, 5 skipped**;
+  `npm run test:e2e` reported **22 passed**; and `python -m pytest` reported
+  **70 passed** in `D:\INTERNSHIP BACKEND`. The integration tests used the
+  backend in mock mode. These are local results, not a remote CI run.
 - Automated journeys cover normal completion, rejected approval, timeout
   recovery, keyboard operation, responsive layouts, and the mock execution
   trace failure path. The full suite includes a 200% zoom scenario. See
@@ -45,26 +51,25 @@
   It verifies the recorded HTTP/SSE integration only, not production executor
   safety.
 
-## Not verified
+## Open verification and release gates
 
-- **Screen-reader speech:** Screen reader speech is **verified with NVDA 2025.3.3
-  on Microsoft Edge, Windows 11, 2026-12-13** (human-run test, commit `df85d7b`)
-  for **Completion (7/7)**, **Rejection (6/6)**, and **Timeout recovery (6/6)**
-  in [`screen-reader-test-script.md`](./screen-reader-test-script.md). Earlier
-  runs failed on `Plan ready` timing, `Executing…` interruption on approval
-  focus, and inline `Approve action` appearing before `Review` in Tab order;
-  all three were fixed (`1500 ms` demo delays, `350 ms` `Executing…` delay, and
-  `Review` first in Tab order) and re-verified. VoiceOver, Firefox and Chrome
-  with NVDA, JAWS, and mobile screen readers remain **not verified**.
+- **Other screen-reader combinations remain not verified:** Human-run speech
+  is **verified with NVDA 2025.3.3 on Microsoft Edge, Windows 11, 2026-12-13**
+  for **Completion (7/7)**, **Rejection (6/6)**, and **Timeout recovery
+  (6/6)** in [`screen-reader-test-script.md`](./screen-reader-test-script.md)
+  (commit `df85d7b`). Earlier runs exposed failures in `Plan ready` timing,
+  the `Executing…` announcement after approval focus, and the Review dialog
+  Tab order. The fixes (`1500 ms` demo delays, a `350 ms` `Executing…` delay,
+  and Review first in Tab order) were re-verified. VoiceOver, NVDA with
+  Firefox or Chrome, JAWS, and mobile screen readers remain **not verified**.
 - **Open item — support contact:** no team-confirmed issue-tracker URL or
   support contact was provided. The TODO remains in
   [troubleshooting.md](./troubleshooting.md) and is tracked in
   [week3-completion.md](./week3-completion.md). Do not substitute the
   repository's Issues page unless the team confirms that Issues is enabled and
   approves it for support.
-- The manual review was limited to the approval dialog and scenario selector;
-  other browser/screen-reader combinations and a full manual journey were not
-  verified. A minimal secret-free workflow is now configured at
+- The non-screen-reader manual review was limited to the approval dialog and
+  scenario selector. A minimal secret-free workflow is configured at
   `.github/workflows/ci.yml` for install, lint, unit tests, build, and demo-mode
   E2E; it has not run remotely. PR merge and demo delivery are also not
   established by these local checks.

@@ -10,7 +10,11 @@
 - VS Code integrated Chromium (`Chrome/150.0.7871.250`, Electron `43.8.13`).
 - Browser zoom was increased from 100% to 200% with the browser keyboard shortcut. `devicePixelRatio` changed from 1.25 to 2.5; the resulting CSS viewport was 361 by 221 px.
 - Journey controls were operated with keyboard input only (Tab, Shift+Tab, ArrowUp, Enter, and Escape); no page controls were clicked.
-- NVDA was not available in the app inventory and VoiceOver is not available on this Windows environment. The browser accessibility tree and live-region DOM text are not substitutes for screen-reader speech.
+- At the time of this earlier manual-review session, NVDA was not available in
+  the app inventory and VoiceOver was not available on this Windows
+  environment. A later human-run NVDA Speech Viewer session completed all 19
+  documented journey rows; see
+  [`screen-reader-test-script.md`](../screen-reader-test-script.md).
 
 ## Keyboard journey and zoom findings
 
@@ -26,7 +30,11 @@
 
 ## Screen-reader announcement record
 
-The strings below are the observed live-region DOM values, **not verified spoken announcements**. Actual speech for every stage is **not verified** because no supported screen reader was available.
+The strings below are the observed live-region DOM values from this earlier
+manual-review session, **not spoken-announcement evidence**. At that time,
+actual speech was not verified because no supported screen reader was
+available. The later NVDA results are recorded separately in
+[`screen-reader-test-script.md`](../screen-reader-test-script.md).
 
 | Journey stage | Observed live-region content | Screen-reader announcement |
 | --- | --- | --- |
@@ -41,7 +49,12 @@ The strings below are the observed live-region DOM values, **not verified spoken
 
 - In the earlier manual run, Escape did not close the completed review dialog and focus moved outside the still-open modal. The dialog was subsequently fixed and covered by automated regression tests; manual retesting remains outstanding.
 - The earlier raw Vite dev-server run returned HTTP 404 for `POST /__test__/mock-executions` (`Mock execution trace route returned HTTP 404`) and displayed simulated completion. A dev-only Vite handler and trace-failure guard have since been added. Automated follow-up verifies the live dev handler returns 204 and an injected 404 does not display completion; this historical manual run does not prove backend execution or rejection safety.
-- Screen-reader speech, including whether the status text is announced once and in the intended order, remains **not verified**.
+- At the time of this earlier manual browser review, screen-reader speech was
+  **not verified**. A later human-run NVDA Speech Viewer session on
+  2026-12-13 verified all 19 documented journey rows; see
+  [`screen-reader-test-script.md`](../screen-reader-test-script.md). VoiceOver,
+  NVDA with Firefox or Chrome, JAWS, and mobile screen readers remain
+  **not verified**.
 
 ## Automated follow-up: approval-dialog focus
 
@@ -59,8 +72,11 @@ Verification after the fix:
   1280px.
 - `npm run build` — passed.
 
-These automated checks do not replace repeating the manual keyboard and
-screen-reader walkthrough. Actual screen-reader speech remains **not verified**.
+These automated checks do not replace manual review. The later human-run NVDA
+walkthrough verified screen-reader speech in Edge on Windows 11; see the
+recorded 19 rows in
+[`screen-reader-test-script.md`](../screen-reader-test-script.md). Other
+screen-reader/browser combinations remain **not verified**.
 
 ## Automated follow-up: mock execution trace
 

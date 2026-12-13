@@ -62,11 +62,14 @@ mark a step Pass or Fail until you perform it.
 
 ## Review notes
 
-- No results recorded yet. To be completed by a human tester with NVDA.
-- **Heard** and **Pass/Fail** cells are intentionally blank. Do not infer a
-  pass from automated accessibility checks or from the expected announcement
-  text.
+- Human-run NVDA Speech Viewer results were recorded on 2026-12-13 using
+  NVDA 2025.3.3, Microsoft Edge 159.0.4402.55, and Windows 11. Completion
+  passed 7/7 rows, Rejection passed 6/6 rows, and Timeout recovery passed 6/6
+  rows. Do not infer a pass from automated checks or expected announcement
+  text; use only the recorded Heard cells as the evidence.
 - Demo outcomes and execution counts verify frontend simulation only; they do
   not verify backend approval enforcement or executor rejection safety.
-- Screen-reader speech remains **not verified** until this script is completed
-  with an available screen reader and actual speech is recorded.
+- Screen reader speech is **verified with NVDA 2025.3.3 on Microsoft Edge,
+  Windows 11, 2026-12-13** for the three journeys above. VoiceOver, Firefox
+  and Chrome with NVDA, JAWS, and mobile screen readers remain **not
+  verified**.

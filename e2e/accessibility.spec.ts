@@ -6,6 +6,7 @@ const appOrigin = 'http://127.0.0.1:4173';
 
 type AccessibilityTestWindow = Window & {
   __a11yFreezeTimers: boolean;
+  __a11yHasPendingTimer: () => boolean;
   __a11yRunNextTimer: () => boolean;
 };
 
@@ -18,6 +19,7 @@ async function preparePage(page: Page): Promise<void> {
     let nextTimerId = 0;
 
     testWindow.__a11yFreezeTimers = false;
+    testWindow.__a11yHasPendingTimer = () => pendingTimers.size > 0;
     testWindow.__a11yRunNextTimer = () => {
       const next = pendingTimers.entries().next().value as
         | [number, () => void]
@@ -100,8 +102,13 @@ async function advanceUntilVisible(page: Page, locator: Locator): Promise<void> 
       (window as AccessibilityTestWindow).__a11yRunNextTimer(),
     );
     if (!advanced) {
-      await page.waitForTimeout(25);
-      if (await locator.isVisible()) return;
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            (window as AccessibilityTestWindow).__a11yHasPendingTimer(),
+          ),
+        )
+        .toBe(true);
       const retried = await page.evaluate(() =>
         (window as AccessibilityTestWindow).__a11yRunNextTimer(),
       );

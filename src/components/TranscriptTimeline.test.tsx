@@ -1,10 +1,11 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TranscriptTimeline } from './TranscriptTimeline';
 import { upsertTranscriptEvent } from '../stores/transcriptStore';
 import { transcriptFixture } from '../fixtures/transcript';
 import type { TranscriptEvent } from '../types';
+import { renderWithLiveRegions } from '../testUtils';
 
 const events: TranscriptEvent[] = [
   {
@@ -57,8 +58,8 @@ describe('TranscriptTimeline', () => {
   it('shows a friendly empty state when there are no events', () => {
     render(<TranscriptTimeline events={[]} />);
 
-    expect(screen.getByRole('status')).toHaveTextContent('No transcript yet');
-    expect(screen.getByRole('status')).toHaveTextContent('Start a session to see events here.');
+    expect(screen.getByText('No transcript yet')).toBeInTheDocument();
+    expect(screen.getByText('Start a session to see events here.')).toBeInTheDocument();
     expect(
       screen.queryByRole('region', { name: 'Conversation transcript' }),
     ).not.toBeInTheDocument();
@@ -118,7 +119,7 @@ describe('TranscriptTimeline', () => {
     expect(items[3]).toHaveTextContent('You');
   });
 
-  it('updates interim text in place and debounces polite announcements until speech pauses', () => {
+  it('updates interim text silently and announces only final or revised final segments', () => {
     vi.useFakeTimers();
     const interim: TranscriptEvent = {
       type: 'user',
@@ -138,10 +139,10 @@ describe('TranscriptTimeline', () => {
       text: 'Schedule the design review tomorrow.',
     };
     let transcript = upsertTranscriptEvent([], interim);
-    const { rerender } = render(<TranscriptTimeline events={transcript} />);
+    const { rerender } = renderWithLiveRegions(<TranscriptTimeline events={transcript} />);
     const region = screen.getByRole('region', { name: 'Conversation transcript' });
     const interimRow = within(region).getByRole('listitem');
-    const announcement = screen.getByRole('status', { name: 'Transcript updates' });
+    const announcement = screen.getByRole('status', { name: 'Application updates' });
     expect(interimRow).toHaveAttribute('data-segment-id', 'live-user-segment');
     expect(interimRow).toHaveAttribute('data-final', 'false');
     expect(interimRow).toHaveClass('transcript-item-interim');
@@ -152,8 +153,6 @@ describe('TranscriptTimeline', () => {
     expect(within(interimRow).getByRole('time')).toHaveAttribute('dateTime', interim.timestamp);
     expect(within(interimRow).getByRole('time')).not.toHaveTextContent(interim.timestamp);
     const interimDisplayTime = within(interimRow).getByRole('time').textContent;
-    expect(announcement).toHaveAttribute('aria-live', 'polite');
-    expect(announcement).toHaveAttribute('aria-atomic', 'true');
 
     const revisedInterim = {
       ...interim,
@@ -177,12 +176,8 @@ describe('TranscriptTimeline', () => {
     rerender(<TranscriptTimeline events={transcript} />);
     expect(within(region).getAllByRole('listitem')).toHaveLength(1);
     expect(interimRow).toHaveAttribute('data-revision', '3');
-    act(() => vi.advanceTimersByTime(799));
+    act(() => vi.advanceTimersByTime(800));
     expect(announcement).toBeEmptyDOMElement();
-    act(() => vi.advanceTimersByTime(1));
-    expect(announcement).toHaveTextContent(
-      'You, transcript revised: Schedule the design review tomorrow',
-    );
 
     const finalEvent = {
       ...final,
@@ -215,12 +210,26 @@ describe('TranscriptTimeline', () => {
     );
     expect(within(finalRows[0]).getByRole('time')).not.toHaveTextContent(finalEvent.timestamp);
     expect(within(finalRows[0]).getByRole('time').textContent).not.toBe(interimDisplayTime);
+    expect(announcement).toBeEmptyDOMElement();
+    act(() => vi.advanceTimersByTime(550));
+    expect(announcement).toHaveTextContent('You: Schedule the design review tomorrow.');
+
+    const revisedFinal = {
+      ...finalEvent,
+      id: 'user-final-revised',
+      revision: 5,
+      revisedAt: '2026-10-30T10:44:00.000Z',
+      timestamp: '2026-10-30T10:44:00.000Z',
+      text: 'Schedule the design review tomorrow at 3.',
+    };
+    rerender(<TranscriptTimeline events={[revisedFinal]} />);
+    act(() => vi.advanceTimersByTime(550));
     expect(announcement).toHaveTextContent(
-      'You, transcript revised: Schedule the design review tomorrow.',
+      'Transcript revised. You: Schedule the design review tomorrow at 3.',
     );
   });
 
-  it('marks a revised final segment and announces its updated text politely', () => {
+  it('marks a revised final segment and announces its updated text politely', async () => {
     const originalFinal: TranscriptEvent = {
       type: 'user',
       id: 'final-original',
@@ -237,10 +246,10 @@ describe('TranscriptTimeline', () => {
       timestamp: '2026-10-30T10:43:00.000Z',
       text: 'Schedule the design review for tomorrow.',
     };
-    const { rerender } = render(<TranscriptTimeline events={[originalFinal]} />);
+    const { rerender } = renderWithLiveRegions(<TranscriptTimeline events={[originalFinal]} />);
     const region = screen.getByRole('region', { name: 'Conversation transcript' });
     const originalRow = within(region).getByRole('listitem');
-    const announcement = screen.getByRole('status', { name: 'Transcript updates' });
+    const announcement = screen.getByRole('status', { name: 'Application updates' });
 
     const updatedFinals = upsertTranscriptEvent([originalFinal], revisedFinalInput);
     const updatedFinal = updatedFinals[0];
@@ -255,9 +264,10 @@ describe('TranscriptTimeline', () => {
     expect(within(region).getAllByRole('listitem')).toHaveLength(1);
     expect(updatedRow).toHaveTextContent('Schedule the design review for tomorrow.');
     expect(within(updatedRow).getByText('Revised')).toBeInTheDocument();
-    expect(announcement).toHaveAttribute('aria-live', 'polite');
-    expect(announcement).toHaveTextContent(
-      'You, transcript revised: Schedule the design review for tomorrow.',
+    await waitFor(() =>
+      expect(announcement).toHaveTextContent(
+        'Transcript revised. You: Schedule the design review for tomorrow.',
+      ),
     );
   });
 
@@ -361,6 +371,18 @@ describe('TranscriptTimeline', () => {
       .getAllByRole('listitem')
       .filter((item) => !item.textContent?.includes('Confidence:'))
       .forEach((item) => expect(within(item).queryByText(/confidence/i)).not.toBeInTheDocument());
+  });
+
+  it('labels demo transcripts as simulated and live transcripts without simulated labels', () => {
+    const firstEvent = events[0];
+    const { rerender } = render(
+      <TranscriptTimeline events={[firstEvent]} isSimulated />,
+    );
+    const region = screen.getByRole('region', { name: 'Conversation transcript' });
+    expect(within(region).getAllByText('Simulated').length).toBeGreaterThan(0);
+
+    rerender(<TranscriptTimeline events={[firstEvent]} isSimulated={false} />);
+    expect(within(region).queryByText('Simulated')).not.toBeInTheDocument();
   });
 
   it('deduplicates repeated segment IDs while keeping interim and final transcripts distinct and chronological', () => {

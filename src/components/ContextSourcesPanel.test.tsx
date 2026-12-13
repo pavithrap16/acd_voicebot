@@ -1,9 +1,10 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { createDefaultContextPanel } from '../models/session';
 import type { ContextSource } from '../models/session';
 import { ContextSourcesPanel } from './ContextSourcesPanel';
+import { renderWithLiveRegions } from '../testUtils';
 
 describe('ContextSourcesPanel', () => {
   it('lists source labels and types with accessible switch controls', () => {
@@ -31,9 +32,9 @@ describe('ContextSourcesPanel', () => {
       within(panel).getByRole('switch', { name: 'Screen context (simulated)' }),
     ).not.toBeChecked();
     expect(within(panel).getByRole('switch', { name: 'Meeting agenda' })).toBeChecked();
-    expect(within(panel).getByRole('status')).toHaveTextContent(
+    expect(within(panel).getByText(
       'Screen context simulation is off. Simulated, not real backend enforcement; no screen contents are captured or shared.',
-    );
+    )).toBeInTheDocument();
     expect(within(panel).getByText(/Simulated, not real backend enforcement/)).toBeInTheDocument();
     expect(within(panel).getByText('Not shared')).toBeInTheDocument();
     expect(
@@ -44,7 +45,7 @@ describe('ContextSourcesPanel', () => {
   it('supports keyboard toggling and reports the explicit source state change', async () => {
     const user = userEvent.setup();
     const onToggleSource = vi.fn();
-    render(
+    renderWithLiveRegions(
       <ContextSourcesPanel
         sources={createDefaultContextPanel().sources}
         onToggleSource={onToggleSource}
@@ -58,13 +59,16 @@ describe('ContextSourcesPanel', () => {
     await user.keyboard(' ');
 
     expect(onToggleSource).toHaveBeenCalledWith('screen-context', true);
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: 'Application updates' })).toHaveTextContent(
+        'Screen context simulation on.',
+      ),
+    );
   });
 
   it('shows an accessible empty state when no sources are available', () => {
     render(<ContextSourcesPanel sources={[]} onToggleSource={vi.fn()} />);
 
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'No context sources are available for this session.',
-    );
+    expect(screen.getByText('No context sources are available for this session.')).toBeInTheDocument();
   });
 });

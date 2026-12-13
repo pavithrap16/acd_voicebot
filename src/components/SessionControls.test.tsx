@@ -1,10 +1,11 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSession } from '../models/session';
 import { useMockSession } from '../hooks/useMockSession';
 import { SessionControls } from './SessionControls';
+import { renderWithLiveRegions as render } from '../testUtils';
 
 afterEach(cleanup);
 
@@ -28,12 +29,12 @@ describe('SessionControls', () => {
   it('shows text status and disables lifecycle actions when no session exists', () => {
     render(<SessionControls {...callbacks} session={null} />);
 
-    expect(screen.getByRole('status', { name: 'Session status' })).toHaveTextContent('No session');
+    expect(screen.getByLabelText('Session status')).toHaveTextContent('No session');
     expect(screen.getByRole('button', { name: 'Start session' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Pause microphone capture' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Resume microphone capture' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'End or stop session' })).toBeDisabled();
-    expect(screen.getByRole('status', { name: 'Capture status' })).toHaveTextContent(/^Ready$/);
+    expect(screen.getByLabelText('Capture status')).toHaveTextContent(/^Ready$/);
     expect(screen.queryByLabelText('Session timestamps')).not.toBeInTheDocument();
   });
 
@@ -45,7 +46,7 @@ describe('SessionControls', () => {
     };
     render(<SessionControls {...callbacks} session={activeSession} />);
 
-    expect(screen.getByRole('status', { name: 'Session status' })).toHaveTextContent('Active');
+    expect(screen.getByLabelText('Session status')).toHaveTextContent('Active');
     expect(screen.getByRole('button', { name: 'Start session' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'End or stop session' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Pause microphone capture' })).toBeDisabled();
@@ -63,10 +64,8 @@ describe('SessionControls', () => {
 
     expect(screen.getByRole('button', { name: 'Pause microphone capture' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Resume microphone capture' })).toBeDisabled();
-    const captureStatus = screen.getByRole('status', { name: 'Capture status' });
+    const captureStatus = screen.getByLabelText('Capture status');
     expect(captureStatus).toHaveTextContent(/^Capturing$/);
-    expect(captureStatus).toHaveAttribute('aria-live', 'off');
-    expect(captureStatus).toHaveAttribute('aria-atomic', 'true');
     expect(captureStatus).toHaveClass('capture-status-indicator', 'capture-status-capturing');
 
     rerender(
@@ -82,8 +81,8 @@ describe('SessionControls', () => {
 
     expect(screen.getByRole('button', { name: 'Pause microphone capture' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Resume microphone capture' })).toBeEnabled();
-    expect(screen.getByRole('status', { name: 'Capture status' })).toHaveTextContent(/^Paused$/);
-    expect(screen.getByRole('status', { name: 'Capture status' })).toHaveClass(
+    expect(screen.getByLabelText('Capture status')).toHaveTextContent(/^Paused$/);
+    expect(screen.getByLabelText('Capture status')).toHaveClass(
       'capture-status-paused',
     );
     expect(screen.getByRole('button', { name: 'End or stop session' })).toBeEnabled();
@@ -114,7 +113,7 @@ describe('SessionControls', () => {
 
     const user = userEvent.setup();
     render(<Harness />);
-    const announcement = screen.getByRole('status', { name: '' });
+    const announcement = screen.getByRole('status', { name: 'Application updates' });
     expect(announcement).toHaveAttribute('aria-live', 'polite');
     expect(announcement).toBeEmptyDOMElement();
 
@@ -132,7 +131,7 @@ describe('SessionControls', () => {
     const session = createSession('session-ready', 'Ready sample');
     const { rerender } = render(<SessionControls {...callbacks} session={session} />);
 
-    const captureStatus = screen.getByRole('status', { name: 'Capture status' });
+    const captureStatus = screen.getByLabelText('Capture status');
     expect(captureStatus).toHaveTextContent(/^Ready$/);
     expect(captureStatus.querySelector('svg')).toBeInTheDocument();
 
@@ -155,7 +154,7 @@ describe('SessionControls', () => {
     expect(screen.getByRole('button', { name: 'Pause microphone capture' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Resume microphone capture' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'End or stop session' })).toBeDisabled();
-    expect(screen.getByRole('status', { name: 'Capture status' })).toHaveTextContent(/^Capturing$/);
+    expect(screen.getByLabelText('Capture status')).toHaveTextContent(/^Capturing$/);
   });
 
   it('disables capture controls while a browser transition is pending', () => {
@@ -173,7 +172,7 @@ describe('SessionControls', () => {
       'aria-busy',
       'true',
     );
-    expect(screen.getByRole('status', { name: 'Capture status' })).toHaveTextContent(/^Capturing$/);
+    expect(screen.getByLabelText('Capture status')).toHaveTextContent(/^Capturing$/);
   });
 
   it('announces request failures and lets keyboard users retry them', async () => {
@@ -189,8 +188,11 @@ describe('SessionControls', () => {
       />,
     );
 
-    expect(screen.getByRole('alert')).toHaveAttribute('aria-live', 'assertive');
-    expect(screen.getByRole('alert')).toHaveTextContent(
+    expect(screen.getByRole('alert', { name: 'Application errors' })).toHaveAttribute(
+      'aria-live',
+      'assertive',
+    );
+    expect(screen.getByRole('alert', { name: 'Application errors' })).toHaveTextContent(
       'Couldn’t create session. Please try again.',
     );
     const retry = screen.getByRole('button', { name: 'Retry session request' });
@@ -200,7 +202,7 @@ describe('SessionControls', () => {
     expect(callbacks.onRetry).toHaveBeenCalledOnce();
   });
 
-  it('announces capture errors and moves focus to the error message', () => {
+  it('announces capture errors through the application alert region', () => {
     const activeSession = {
       ...createSession('active', 'Active sample'),
       status: 'active' as const,
@@ -215,9 +217,9 @@ describe('SessionControls', () => {
       />,
     );
 
-    const alert = screen.getByRole('alert');
+    const alert = screen.getByRole('alert', { name: 'Application errors' });
     expect(alert).toHaveAttribute('aria-live', 'assertive');
-    expect(alert).toHaveFocus();
+    expect(alert).toHaveTextContent('Capture could not be paused.');
   });
 
   it('delegates Pause and Resume to the capture controller', async () => {
@@ -260,7 +262,7 @@ describe('SessionControls', () => {
 
     const user = userEvent.setup();
     render(<Harness />);
-    const captureStatus = screen.getByRole('status', { name: 'Capture status' });
+    const captureStatus = screen.getByLabelText('Capture status');
     const startButton = screen.getByRole('button', { name: 'Start session' });
     const pauseButton = screen.getByRole('button', { name: 'Pause microphone capture' });
     const resumeButton = screen.getByRole('button', { name: 'Resume microphone capture' });
@@ -296,8 +298,19 @@ describe('SessionControls', () => {
     expect(pauseButton).toHaveFocus();
   });
 
-  it('shows "Request timed out", disables Retry while retrying, and displays "Retrying…" status text', () => {
+  it('shows "Request timed out", disables Retry while retrying, and displays "Retrying…" status text', async () => {
     const { rerender } = render(
+      <SessionControls
+        {...callbacks}
+        session={null}
+        requestState="idle"
+        failedAction={null}
+        error={null}
+        isRetrying={false}
+      />,
+    );
+
+    rerender(
       <SessionControls
         {...callbacks}
         session={null}
@@ -307,10 +320,11 @@ describe('SessionControls', () => {
         isRetrying={false}
       />,
     );
-
-    const alert = screen.getByRole('alert');
-    expect(alert).toHaveAttribute('data-failure-kind', 'timeout');
-    expect(alert).toHaveTextContent('Request timed out');
+    await waitFor(() =>
+      expect(screen.getByRole('alert', { name: 'Application errors' })).toHaveTextContent(
+        'Request timed out',
+      ),
+    );
     const retryButton = screen.getByRole('button', { name: 'Retry session request' });
     expect(retryButton).toBeEnabled();
     expect(screen.queryByText('Retrying…')).not.toBeInTheDocument();
@@ -330,6 +344,6 @@ describe('SessionControls', () => {
     const activeRetryButton = screen.getByRole('button', { name: 'Retry session request' });
     expect(activeRetryButton).toBeDisabled();
     expect(activeRetryButton).toHaveAttribute('aria-busy', 'true');
-    expect(screen.getByText('Retrying…')).toHaveAttribute('role', 'status');
+    expect(screen.getByText('Retrying…')).toBeInTheDocument();
   });
 });

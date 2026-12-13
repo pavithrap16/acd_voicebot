@@ -7,6 +7,7 @@ import {
   HttpApiClient,
   type SessionEventStreamHandlers,
 } from '../api/client';
+import type { IdempotencyKey } from '../api/contracts';
 import { resolveApiClientConfiguration } from '../api/configuredClient';
 import App from '../App';
 
@@ -69,9 +70,13 @@ class SpyMockApiClient extends BackendMockApiClient {
     super(options);
   }
 
-  protected override executeMockAction(actionId: string, sessionId: string) {
-    this.executeSpy(actionId, sessionId);
-    return super.executeMockAction(actionId, sessionId);
+  protected override executeMockAction(
+    actionId: string,
+    sessionId: string,
+    idempotencyKey?: IdempotencyKey,
+  ) {
+    this.executeSpy(actionId, sessionId, idempotencyKey);
+    return super.executeMockAction(actionId, sessionId, idempotencyKey);
   }
 }
 
@@ -114,7 +119,7 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
       const { streamHandlers } = await startLiveAppSession(user, client);
 
       // 1. Typing label: idle before typing, shows "Typing" when typing
-      const inputStage = screen.getByRole('status', { name: 'Input stage' });
+      const inputStage = screen.getByLabelText('Input stage');
       expect(inputStage).not.toHaveTextContent('Listening…');
       const textbox = screen.getByRole('textbox', { name: 'Text request input' });
       await user.type(textbox, 'Summarize the document and save a note.');
@@ -127,7 +132,7 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
       );
       expect(audioEnv.getUserMedia).toHaveBeenCalledOnce();
       expect(inputStage).toHaveTextContent('Listening…');
-      expect(within(voicePanel).getByRole('status')).toHaveTextContent('Listening…');
+      expect(within(voicePanel).getByText(/Listening… Recording/)).toBeInTheDocument();
       await user.click(within(voicePanel).getByRole('button', { name: 'Discard recording' }));
       expect(inputStage).not.toHaveTextContent('Listening…');
 
@@ -149,7 +154,9 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
         });
       });
 
-      const transcriptRegion = screen.getByRole('region', { name: 'Conversation transcript' });
+      const transcriptRegion = await screen.findByRole('region', {
+        name: 'Conversation transcript',
+      });
       expect(within(transcriptRegion).getByText('Listening · interim')).toBeInTheDocument();
       expect(within(transcriptRegion).queryByText('Transcript received')).not.toBeInTheDocument();
 
@@ -219,7 +226,7 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
       ).toBeInTheDocument();
 
       // 6. Approval requested (via runPipeline returning waiting_approval)
-      await user.click(screen.getByRole('button', { name: 'Send message' }));
+      await user.click(screen.getByRole('button', { name: 'Send request' }));
       const approvalRegion = screen.getByRole('region', { name: 'Tool approval' });
 
       // MockApiClient.runPipeline returns action_id without tool_name unless provided,
@@ -258,9 +265,13 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
 
       // 7. Approve then completed (verifying executionSpy is called once)
       expect(executionSpy).not.toHaveBeenCalled();
-      await user.click(within(approvalRegion).getByRole('button', { name: 'Approve action' }));
+      await user.click(within(approvalRegion).getByRole('button', { name: /Approve action/ }));
       await waitFor(() => expect(executionSpy).toHaveBeenCalledTimes(1));
-      expect(executionSpy).toHaveBeenCalledWith('mock-action-session-happy', 'session-happy');
+      expect(executionSpy).toHaveBeenCalledWith(
+        'mock-action-session-happy',
+        'session-happy',
+        expect.stringMatching(/^req-approval-/),
+      );
       expect(await within(progressRegion).findByText('Action completed')).toBeInTheDocument();
     } finally {
       audioEnv.restore();
@@ -281,7 +292,7 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
       screen.getByRole('textbox', { name: 'Text request input' }),
       'Delete archived notes.',
     );
-    await user.click(screen.getByRole('button', { name: 'Send message' }));
+    await user.click(screen.getByRole('button', { name: 'Send request' }));
 
     act(() => {
       streamHandlers.onEvent({
@@ -311,7 +322,7 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
     const approvalRegion = screen.getByRole('region', { name: 'Tool approval' });
     const progressRegion = screen.getByRole('region', { name: 'Progress' });
 
-    await user.click(within(approvalRegion).getByRole('button', { name: 'Reject action' }));
+    await user.click(within(approvalRegion).getByRole('button', { name: /Reject action/ }));
 
     const rejectionMatches = await within(approvalRegion).findAllByText(
       /Rejected\. No action was taken\./,
@@ -340,15 +351,21 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
       screen.getByRole('textbox', { name: 'Text request input' }),
       'Summarize project risks.',
     );
-    await user.click(screen.getByRole('button', { name: 'Send message' }));
+    await user.click(screen.getByRole('button', { name: 'Send request' }));
 
     // 1. Timeout on first attempt (MockApiClient journeyOutcome: 'timeout')
-    const timeoutAlert = await screen.findByRole('alert');
+    await waitFor(() =>
+      expect(document.querySelector('.live-backend-failure-pipeline')).toHaveTextContent(
+        'Request timed out',
+      ),
+    );
+    const timeoutAlert = document.querySelector<HTMLElement>('.live-backend-failure-pipeline');
+    if (!timeoutAlert) throw new Error('Pipeline timeout panel was not rendered.');
     expect(within(timeoutAlert).getByText('Request timed out')).toBeInTheDocument();
     expect(within(progressRegion).queryByText(/Plan ready/)).not.toBeInTheDocument();
 
     // Retry succeeds on second attempt
-    await user.click(within(timeoutAlert).getByRole('button', { name: 'Retry request' }));
+    await user.click(within(timeoutAlert).getByRole('button', { name: 'Retry live connection' }));
     expect(await within(progressRegion).findByText(/Plan ready/)).toBeInTheDocument();
 
     // 2. Offline / network error shows "Check connection" and Retry
@@ -357,9 +374,17 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Run sample workflow' }));
 
-    const offlineAlert = await screen.findByRole('alert');
-    expect(within(offlineAlert).getByText('Check connection')).toBeInTheDocument();
-    expect(within(offlineAlert).getByRole('button', { name: 'Retry request' })).toBeEnabled();
+    await waitFor(() =>
+      expect(document.querySelector('.live-backend-failure-pipeline')).toHaveTextContent(
+        'Check connection',
+      ),
+    );
+    const offlineAlert = document.querySelector<HTMLElement>('.live-backend-failure-pipeline');
+    if (!offlineAlert) throw new Error('Pipeline offline panel was not rendered.');
+    expect(within(offlineAlert).getByText(/Check connection/)).toBeInTheDocument();
+    expect(
+      within(offlineAlert).getByRole('button', { name: 'Retry live connection' }),
+    ).toBeEnabled();
 
     // 3. Generic processing failure shows message + Retry or Edit request
     vi.spyOn(client, 'runPipeline').mockRejectedValueOnce(
@@ -377,13 +402,19 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
         'Unable to process request right now.',
       ),
     );
-    await user.click(within(offlineAlert).getByRole('button', { name: 'Retry request' }));
+    await user.click(within(offlineAlert).getByRole('button', { name: 'Retry live connection' }));
 
-    const errorAlert = await screen.findByRole('alert');
-    expect(within(errorAlert).getByText('Processing error')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.querySelector('.live-backend-failure-pipeline')).toHaveTextContent(
+        'HTTP error 500',
+      ),
+    );
+    const errorAlert = document.querySelector<HTMLElement>('.live-backend-failure-pipeline');
+    if (!errorAlert) throw new Error('Pipeline error panel was not rendered.');
+    expect(within(errorAlert).getByText('HTTP error 500')).toBeInTheDocument();
     expect(errorAlert).toHaveTextContent('Unable to process request right now.');
-    expect(within(errorAlert).getByRole('button', { name: 'Retry request' })).toBeEnabled();
-    expect(within(errorAlert).getByRole('button', { name: 'Edit request' })).toBeEnabled();
+    expect(within(errorAlert).getByRole('button', { name: 'Retry live connection' })).toBeEnabled();
+    expect(within(errorAlert).getByRole('button', { name: 'Switch to demo mode' })).toBeEnabled();
 
     expect(executionSpy).not.toHaveBeenCalled();
   });
@@ -410,7 +441,7 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
     expect(await within(transcriptRegion).findByText('Transcript received')).toBeInTheDocument();
     expect(await within(progressRegion).findByText(/^Plan ready ·/)).toBeInTheDocument();
     expect(await within(approvalRegion).findByText('Approval requested')).toBeInTheDocument();
-    await user.click(within(approvalRegion).getByRole('button', { name: 'Approve action' }));
+    await user.click(within(approvalRegion).getByRole('button', { name: /Approve action/ }));
     expect(
       await within(progressRegion).findByText('Action completed', {}, { timeout: 4000 }),
     ).toBeInTheDocument();
@@ -418,17 +449,11 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
       await within(transcriptRegion).findByText(/Summary note completed in demo mode/),
     ).toBeInTheDocument();
 
-    // 2. Timeout-recovery scenario: first attempt times out -> explicit Retry -> second attempt succeeds
+    // 2. Timeout-recovery scenario: approval times out -> explicit same-key Retry succeeds
     await user.selectOptions(scenarioSelect, 'timeout-recovery');
     expect(screen.getByText('demo-session-timeout-recovery')).toBeInTheDocument();
     await user.click(runScenarioButton);
 
-    const timeoutHeading = await screen.findByText('Request timed out', {}, { timeout: 4000 });
-    const timeoutAlert = timeoutHeading.closest('[role="alert"]') as HTMLElement;
-    expect(timeoutAlert).toBeInTheDocument();
-    expect(within(progressRegion).queryByText(/Plan ready/)).not.toBeInTheDocument();
-
-    await user.click(within(timeoutAlert).getByRole('button', { name: 'Retry request' }));
     const retryTranscriptRegion = await screen.findByRole(
       'region',
       { name: 'Conversation transcript' },
@@ -440,7 +465,19 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
     ).toBeInTheDocument();
     expect(await within(progressRegion).findByText(/^Plan ready ·/)).toBeInTheDocument();
     expect(await within(retryApprovalRegion).findByText('Approval requested')).toBeInTheDocument();
-    await user.click(within(retryApprovalRegion).getByRole('button', { name: 'Approve action' }));
+    await user.click(within(retryApprovalRegion).getByRole('button', { name: /Approve action/ }));
+
+    await within(retryApprovalRegion).findByText('Decision request timed out');
+    const timeoutAlert = within(retryApprovalRegion)
+      .getByText('Decision request timed out')
+      .closest<HTMLElement>('.approval-backend-error');
+    if (!timeoutAlert) throw new Error('Approval timeout panel was not rendered.');
+    expect(within(timeoutAlert).getByRole('button', { name: 'Retry' })).toBeEnabled();
+    expect(await within(retryTranscriptRegion).findByText('Transcript received')).toBeInTheDocument();
+    expect(await within(progressRegion).findByText(/^Plan ready ·/)).toBeInTheDocument();
+
+    await user.click(within(timeoutAlert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Retrying…')).toBeInTheDocument();
     expect(
       await within(progressRegion).findByText('Action completed', {}, { timeout: 4000 }),
     ).toBeInTheDocument();
@@ -470,7 +507,7 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
     expect(await within(progressRegion).findByText(/^Plan ready ·/)).toBeInTheDocument();
     expect(await within(approvalRegion).findByText('Approval requested')).toBeInTheDocument();
 
-    await user.click(within(approvalRegion).getByRole('button', { name: 'Reject action' }));
+    await user.click(within(approvalRegion).getByRole('button', { name: /Reject action/ }));
     const rejectionMatches = await within(approvalRegion).findAllByText(
       /Rejected\. No action was taken\./,
     );
@@ -499,7 +536,9 @@ describe('Execution-spy behavior contracts across demo and live modes', () => {
 
     // Persistent accessible banner on workspace, approval preview, and progress/results
     const bannerText = 'DEMO MODE: simulated data, not real backend enforcement';
-    expect(screen.getByRole('status', { name: 'Application mode' })).toHaveTextContent(bannerText);
+    expect(screen.getByLabelText('Application mode')).toHaveTextContent(bannerText);
+    const executionLog = screen.getByRole('region', { name: 'Mock execution log' });
+    expect(within(executionLog).getByText('Executions: 0')).toBeInTheDocument();
     const approvalRegion = screen.getByRole('region', { name: 'Tool approval' });
     const progressRegion = screen.getByRole('region', { name: 'Progress' });
     expect(within(approvalRegion).getAllByRole('note')[0]).toHaveTextContent(bannerText);
@@ -513,17 +552,34 @@ describe('Execution-spy behavior contracts across demo and live modes', () => {
       { timeout: 4000 },
     );
     expect(await within(transcriptRegion).findByText('Transcript received')).toBeInTheDocument();
+    expect(within(transcriptRegion).getAllByText('Simulated').length).toBeGreaterThan(0);
     expect(await within(progressRegion).findByText(/^Plan ready ·/)).toBeInTheDocument();
+    const workflowSteps = within(progressRegion).getByRole('list', { name: 'Workflow steps' });
+    expect(within(workflowSteps).getAllByText('Simulated').length).toBeGreaterThan(0);
     expect(await within(approvalRegion).findByText('Approval requested')).toBeInTheDocument();
+    expect(within(approvalRegion).getByText('Simulated')).toBeInTheDocument();
     expect(executionSpy).not.toHaveBeenCalled();
 
-    await user.click(within(approvalRegion).getByRole('button', { name: 'Approve action' }));
+    await user.click(within(approvalRegion).getByRole('button', { name: /Approve action/ }));
     expect(
       await within(progressRegion).findByText('Action completed', {}, { timeout: 4000 }),
     ).toBeInTheDocument();
     expect(within(approvalRegion).getAllByRole('note')[0]).toHaveTextContent(bannerText);
+    expect(
+      within(approvalRegion).getByText(
+        'Approval decision recorded. Simulated, not real backend enforcement.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(workflowSteps).getAllByText('Simulated').length).toBeGreaterThan(0);
     expect(executionSpy).toHaveBeenCalledTimes(1);
     expect(client.getExecutionCount()).toBe(1);
+    expect(within(executionLog).getByText('Executions: 1')).toBeInTheDocument();
+    expect(within(executionLog).getByRole('listitem')).toHaveTextContent(
+      'Action ID: mock-action-demo-session-completion',
+    );
+    expect(within(executionLog).getByRole('listitem')).toHaveTextContent(
+      'Request key: req-approval-',
+    );
   });
 
   it('rejects cleanly in demo mode with zero executions', async () => {
@@ -538,7 +594,7 @@ describe('Execution-spy behavior contracts across demo and live modes', () => {
 
     render(<App client={client} mode={config.mode} demoScenario="rejection" />);
 
-    expect(screen.getByRole('status', { name: 'Application mode' })).toHaveTextContent(
+    expect(screen.getByLabelText('Application mode')).toHaveTextContent(
       'DEMO MODE: simulated data, not real backend enforcement',
     );
 
@@ -546,11 +602,13 @@ describe('Execution-spy behavior contracts across demo and live modes', () => {
 
     const approvalRegion = screen.getByRole('region', { name: 'Tool approval' });
     const progressRegion = screen.getByRole('region', { name: 'Progress' });
+    const executionLog = screen.getByRole('region', { name: 'Mock execution log' });
     expect(
       await within(approvalRegion).findByText('Approval requested', {}, { timeout: 4000 }),
     ).toBeInTheDocument();
+    expect(within(approvalRegion).getByText('Simulated')).toBeInTheDocument();
 
-    await user.click(within(approvalRegion).getByRole('button', { name: 'Reject action' }));
+    await user.click(within(approvalRegion).getByRole('button', { name: /Reject action/ }));
     expect(
       (await within(approvalRegion).findAllByText(/Rejected\. No action was taken\./)).length,
     ).toBeGreaterThanOrEqual(1);
@@ -558,61 +616,66 @@ describe('Execution-spy behavior contracts across demo and live modes', () => {
     expect(within(progressRegion).queryByText('Action completed')).not.toBeInTheDocument();
     expect(executionSpy).not.toHaveBeenCalled();
     expect(client.getExecutionCount()).toBe(0);
+    expect(within(executionLog).getByText('Executions: 0')).toBeInTheDocument();
   });
 
-  it('handles timeout then explicit Retry (disabling Retry and showing "Retrying…") with exactly one execution', async () => {
+  it('recovers from an approval timeout with one same-key retry and one execution', async () => {
     const user = userEvent.setup();
     const executionSpy = vi.fn();
     const client = new SpyMockApiClient(executionSpy, {
-      demoScenario: 'completion',
+      demoScenario: 'timeout-recovery',
       deferStreamUntilPipeline: true,
       createId: () => 'demo-session-timeout-spy',
     });
-
-    let resolveDeferredRetry!: () => void;
-    const baseRunPipeline = client.runPipeline.bind(client);
-    let callNumber = 0;
-    vi.spyOn(client, 'runPipeline').mockImplementation(async (req, opts) => {
-      callNumber += 1;
-      if (callNumber === 1) {
-        return baseRunPipeline(req, opts);
-      }
-      await new Promise<void>((resolve) => {
-        resolveDeferredRetry = resolve;
-      });
-      return baseRunPipeline(req, opts);
-    });
+    const approvalSpy = vi.spyOn(client, 'submitApprovalDecision');
 
     render(<App client={client} mode="demo" demoScenario="timeout-recovery" />);
 
     await user.click(screen.getByRole('button', { name: 'Run demo scenario' }));
 
-    const timeoutAlert = await screen.findByRole('alert', {}, { timeout: 4000 });
-    expect(within(timeoutAlert).getByText('Request timed out')).toBeInTheDocument();
-    const retryButton = within(timeoutAlert).getByRole('button', { name: 'Retry request' });
+    const transcriptRegion = await screen.findByRole('region', {
+      name: 'Conversation transcript',
+    });
+    const progressRegion = screen.getByRole('region', { name: 'Progress' });
+    const approvalRegion = screen.getByRole('region', { name: 'Tool approval' });
+    expect(await within(progressRegion).findByText(/^Plan ready ·/)).toBeInTheDocument();
+    expect(await within(approvalRegion).findByText('Approval requested')).toBeInTheDocument();
+
+    await user.click(within(approvalRegion).getByRole('button', { name: /Approve action/ }));
+    await within(approvalRegion).findByText(
+      'Decision request timed out',
+      {},
+      { timeout: 4000 },
+    );
+    const timeoutAlert = within(approvalRegion)
+      .getByText('Decision request timed out')
+      .closest<HTMLElement>('.approval-backend-error');
+    if (!timeoutAlert) throw new Error('Approval timeout panel was not rendered.');
+    const executionLog = screen.getByRole('region', { name: 'Mock execution log' });
+    expect(within(executionLog).getByText('Executions: 0')).toBeInTheDocument();
+    expect(within(transcriptRegion).getByText(/Summarize project risks/)).toBeInTheDocument();
+    expect(within(progressRegion).getByText(/^Plan ready ·/)).toBeInTheDocument();
+    const retryButton = within(timeoutAlert).getByRole('button', { name: 'Retry' });
     expect(retryButton).toBeEnabled();
     expect(executionSpy).not.toHaveBeenCalled();
+    const firstRequestKey = approvalSpy.mock.calls[0]?.[1]?.idempotencyKey;
+    expect(firstRequestKey).toEqual(expect.stringMatching(/^req-approval-/));
+    retryButton.focus();
+    expect(retryButton).toHaveFocus();
 
-    // Explicit Retry disables Retry and shows "Retrying…" while in flight
     await user.click(retryButton);
-    expect(retryButton).toBeDisabled();
-    expect(within(timeoutAlert).getByRole('status')).toHaveTextContent('Retrying…');
-    expect(callNumber).toBe(2);
-
-    resolveDeferredRetry();
-
-    const approvalRegion = screen.getByRole('region', { name: 'Tool approval' });
-    const progressRegion = screen.getByRole('region', { name: 'Progress' });
-    expect(
-      await within(approvalRegion).findByText('Approval requested', {}, { timeout: 4000 }),
-    ).toBeInTheDocument();
-
-    await user.click(within(approvalRegion).getByRole('button', { name: 'Approve action' }));
+    expect(await screen.findByText('Retrying…')).toBeInTheDocument();
+    expect(approvalSpy).toHaveBeenCalledTimes(2);
+    expect(approvalSpy.mock.calls[1]?.[1]?.idempotencyKey).toBe(firstRequestKey);
     expect(
       await within(progressRegion).findByText('Action completed', {}, { timeout: 4000 }),
     ).toBeInTheDocument();
     expect(executionSpy).toHaveBeenCalledTimes(1);
     expect(client.getExecutionCount()).toBe(1);
+    expect(within(executionLog).getByText('Executions: 1')).toBeInTheDocument();
+    expect(within(executionLog).getByRole('listitem')).toHaveTextContent(
+      'Action ID: mock-action-demo-session-timeout-spy',
+    );
   });
 
   it('guards double-clicking Approve so execution runs at most once', async () => {
@@ -632,7 +695,7 @@ describe('Execution-spy behavior contracts across demo and live modes', () => {
     const progressRegion = screen.getByRole('region', { name: 'Progress' });
     const approveButton = await within(approvalRegion).findByRole(
       'button',
-      { name: 'Approve action' },
+      { name: /Approve action/ },
       { timeout: 4000 },
     );
 
@@ -735,7 +798,7 @@ describe('Execution-spy behavior contracts across demo and live modes', () => {
 
     render(<App client={client} mode={liveConfig.mode} />);
 
-    expect(screen.getByRole('status', { name: 'Application mode' })).toHaveTextContent('LIVE');
+    expect(screen.getByLabelText('Application mode')).toHaveTextContent('LIVE');
     expect(screen.queryByText(/DEMO MODE/)).not.toBeInTheDocument();
 
     await user.click(screen.getAllByRole('button', { name: 'New session' })[0]);
@@ -752,7 +815,9 @@ describe('Execution-spy behavior contracts across demo and live modes', () => {
       expect(screen.queryByText(/^Plan ready/)).not.toBeInTheDocument();
       expect(screen.queryByText('Approval requested')).not.toBeInTheDocument();
       expect(screen.queryByText('Action completed')).not.toBeInTheDocument();
-      expect(screen.queryByText(/demo mode/i)).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('DEMO MODE: simulated data, not real backend enforcement'),
+      ).not.toBeInTheDocument();
       expect(unexpectedExecutionSpy).not.toHaveBeenCalled();
     };
 
@@ -762,19 +827,32 @@ describe('Execution-spy behavior contracts across demo and live modes', () => {
       screen.getByRole('textbox', { name: 'Text request input' }),
       'Run live request.',
     );
-    await user.click(screen.getByRole('button', { name: 'Send message' }));
+    await user.click(screen.getByRole('button', { name: 'Send request' }));
 
-    const networkAlert = await screen.findByRole('alert');
+    await waitFor(() =>
+      expect(document.querySelector('.live-backend-failure-pipeline')).toHaveTextContent(
+        'Network connection failed',
+      ),
+    );
+    const networkAlert = document.querySelector<HTMLElement>('.live-backend-failure-pipeline');
+    if (!networkAlert) throw new Error('Pipeline connection failure panel was not rendered.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Network connection failed');
     expect(networkAlert).toHaveTextContent('Check connection');
     expect(networkAlert).toHaveTextContent('Network unreachable');
     assertNeverMockOrSuccess();
 
     // 2. Timeout in live mode
     fetchImpl.mockRejectedValueOnce(new DOMException('Signal timed out', 'TimeoutError'));
-    await user.click(within(networkAlert).getByRole('button', { name: 'Retry request' }));
+    await user.click(within(networkAlert).getByRole('button', { name: 'Retry live connection' }));
 
-    const timeoutAlert = await screen.findByRole('alert');
-    expect(timeoutAlert).toHaveTextContent('Request timed out');
+    await waitFor(() =>
+      expect(document.querySelector('.live-backend-failure-pipeline')).toHaveTextContent(
+        'Request timed out',
+      ),
+    );
+    const timeoutAlert = document.querySelector<HTMLElement>('.live-backend-failure-pipeline');
+    if (!timeoutAlert) throw new Error('Pipeline timeout panel was not rendered.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('timed out');
     assertNeverMockOrSuccess();
 
     // 3. HTTP error in live mode
@@ -791,10 +869,16 @@ describe('Execution-spy behavior contracts across demo and live modes', () => {
         { status: 500, headers: { 'Content-Type': 'application/json' } },
       ),
     );
-    await user.click(within(timeoutAlert).getByRole('button', { name: 'Retry request' }));
+    await user.click(within(timeoutAlert).getByRole('button', { name: 'Retry live connection' }));
 
-    const httpAlert = await screen.findByRole('alert');
-    expect(httpAlert).toHaveTextContent('Processing error');
+    await waitFor(() =>
+      expect(document.querySelector('.live-backend-failure-pipeline')).toHaveTextContent(
+        'HTTP error 500',
+      ),
+    );
+    const httpAlert = document.querySelector<HTMLElement>('.live-backend-failure-pipeline');
+    if (!httpAlert) throw new Error('Pipeline HTTP failure panel was not rendered.');
+    expect(httpAlert).toHaveTextContent('HTTP error 500');
     expect(httpAlert).toHaveTextContent('Live backend processing failed.');
     assertNeverMockOrSuccess();
   });

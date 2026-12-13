@@ -8,7 +8,7 @@ import type { SessionStreamMessage } from '../types';
 
 const BACKEND_URL =
   (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process?.env
-    ?.VITE_API_BASE_URL || 'http://127.0.0.1:8001';
+    ?.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
 const LIVE_BACKEND_ENABLED = (() => {
   const flag = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } })
     .process?.env?.LIVE_BACKEND;
@@ -393,7 +393,11 @@ describeLiveBackend('Live Text-Pipeline Action Smoke Test', () => {
         'Sample workflow submitted. Progress will appear from backend events.',
       );
       expect(successStatus).toBeInTheDocument();
-      expect(successStatus).toHaveAttribute('role', 'status');
+      await waitFor(() =>
+        expect(screen.getByRole('status', { name: 'Application updates' })).toHaveTextContent(
+          'Sample workflow submitted. Progress will appear from backend events.',
+        ),
+      );
     } finally {
       unmount();
     }

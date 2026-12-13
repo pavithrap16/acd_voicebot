@@ -1,8 +1,15 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PipelineRunResponse } from '../api/contracts';
 import { LiveVoiceCapturePanel } from './LiveVoiceCapturePanel';
+import { renderWithLiveRegions as render } from '../testUtils';
+
+function getVoiceStatus() {
+  const status = document.querySelector<HTMLElement>('.live-voice-status');
+  if (!status) throw new Error('Voice status is not rendered.');
+  return status;
+}
 
 type BrowserAudioMocks = Readonly<{
   track: { stop: ReturnType<typeof vi.fn>; kind: string; enabled: boolean };
@@ -176,7 +183,7 @@ describe('LiveVoiceCapturePanel - real browser audio & permission path', () => {
     render(<LiveVoiceCapturePanel sessionId="session-001" client={{ runPipeline }} />);
 
     // Initial idle state
-    expect(screen.getByRole('status')).toHaveTextContent(
+    expect(getVoiceStatus()).toHaveTextContent(
       'Microphone off. No audio is being recorded or transmitted.',
     );
     expect(browserAudio.getUserMedia).not.toHaveBeenCalled();
@@ -186,7 +193,7 @@ describe('LiveVoiceCapturePanel - real browser audio & permission path', () => {
     await user.click(screen.getByRole('button', { name: /Start recording/ }));
 
     expect(browserAudio.getUserMedia).toHaveBeenCalledOnce();
-    expect(screen.getByRole('status')).toHaveTextContent('Listening… Recording · 0s / 20s');
+    expect(getVoiceStatus()).toHaveTextContent('Listening… Recording · 0s / 20s');
     expect(runPipeline).not.toHaveBeenCalled();
 
     // Emit live audio samples
@@ -197,7 +204,7 @@ describe('LiveVoiceCapturePanel - real browser audio & permission path', () => {
 
     // Microphone hardware tracks released immediately upon stopping
     expect(browserAudio.track.stop).toHaveBeenCalledOnce();
-    expect(screen.getByRole('status')).not.toHaveTextContent('Listening…');
+    expect(getVoiceStatus()).not.toHaveTextContent('Listening…');
 
     expect(
       await screen.findByText(
@@ -228,7 +235,7 @@ describe('LiveVoiceCapturePanel - real browser audio & permission path', () => {
 
     // Clear voice result to return to idle
     await user.click(screen.getByRole('button', { name: 'Clear voice result' }));
-    expect(screen.getByRole('status')).toHaveTextContent(
+    expect(getVoiceStatus()).toHaveTextContent(
       'Microphone off. No audio is being recorded or transmitted.',
     );
   });
@@ -246,7 +253,7 @@ describe('LiveVoiceCapturePanel - real browser audio & permission path', () => {
 
     expect(browserAudio.track.stop).toHaveBeenCalledOnce();
     expect(runPipeline).not.toHaveBeenCalled();
-    expect(screen.getByRole('status')).toHaveTextContent(
+    expect(getVoiceStatus()).toHaveTextContent(
       'Microphone off. No audio is being recorded or transmitted.',
     );
   });
@@ -265,7 +272,7 @@ describe('LiveVoiceCapturePanel - real browser audio & permission path', () => {
     await user.click(screen.getByRole('button', { name: 'Discard audio' }));
 
     expect(runPipeline).not.toHaveBeenCalled();
-    expect(screen.getByRole('status')).toHaveTextContent(
+    expect(getVoiceStatus()).toHaveTextContent(
       'Microphone off. No audio is being recorded or transmitted.',
     );
   });
@@ -285,11 +292,13 @@ describe('LiveVoiceCapturePanel - real browser audio & permission path', () => {
     await user.click(await screen.findByRole('button', { name: 'Upload audio for transcription' }));
 
     expect(
-      await screen.findByText(
+      await within(screen.getByRole('region', { name: 'Voice input' })).findByText(
         /Backend transcription service error \(500\)\. The upload may have reached the backend; it was not retried\./i,
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('alert', { name: 'Application errors' })).toHaveTextContent(
+      /Backend transcription service error \(500\)/,
+    );
     expect(
       screen.getByText(
         'The upload may have reached the backend; review the session before trying another recording.',
@@ -335,7 +344,7 @@ describe('LiveVoiceCapturePanel - real browser audio & permission path', () => {
     expect(browserAudio.getUserMedia).not.toHaveBeenCalled();
     const button = screen.getByRole('button', { name: /Start recording/ });
     expect(button).toBeDisabled();
-    expect(screen.getByRole('status')).toHaveTextContent(
+    expect(getVoiceStatus()).toHaveTextContent(
       'Start a live session before recording audio.',
     );
 

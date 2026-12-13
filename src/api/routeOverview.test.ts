@@ -55,12 +55,12 @@ describe('API Route and Capability Status Overview', () => {
     expect(approvals?.reason).toContain('workflow executor');
   });
 
-  it('marks tool execution and context privacy as blocked with truthful reasons', () => {
+  it('marks tool execution mock-only and context privacy blocked with truthful reasons', () => {
     const toolExec = apiCapabilities.find((c) => c.id === 'tool-execution');
     const context = apiCapabilities.find((c) => c.id === 'context');
 
-    expect(toolExec?.status).toBe('blocked');
-    expect(toolExec?.reason).toContain('zero execution');
+    expect(toolExec?.status).toBe('mock-only');
+    expect(toolExec?.reason).toContain('no external tool side effects');
 
     expect(context?.status).toBe('blocked');
     expect(context?.reason).toContain('excluded by default');

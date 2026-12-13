@@ -1,7 +1,8 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { WorkflowStep } from '../types';
 import { WorkflowProgress } from './WorkflowProgress';
+import { renderWithLiveRegions } from '../testUtils';
 
 const workflowSteps: WorkflowStep[] = [
   {
@@ -71,9 +72,7 @@ describe('WorkflowProgress', () => {
   it('explains why progress is empty before the session starts', () => {
     render(<WorkflowProgress steps={[]} sessionActive={false} />);
 
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Start a session to see workflow progress.',
-    );
+    expect(screen.getByText('Start a session to see workflow progress.')).toBeInTheDocument();
   });
 
   it('renders every extended stage with a clear label, description, icon, and non-bare in-progress text', () => {
@@ -164,8 +163,8 @@ describe('WorkflowProgress', () => {
     });
   });
 
-  it('renders execution as a separate step with Executing…, Action completed, and Failed statuses', () => {
-    const { rerender } = render(
+  it('renders execution as a separate step with Executing…, Action completed, and Failed statuses', async () => {
+    const { rerender } = renderWithLiveRegions(
       <WorkflowProgress
         steps={[
           {
@@ -241,13 +240,32 @@ describe('WorkflowProgress', () => {
     );
 
     expect(screen.getByRole('listitem')).toHaveTextContent('Failed');
-    expect(screen.getByRole('alert', { name: 'Workflow failure announcements' })).toHaveAttribute(
-      'aria-live',
-      'assertive',
+    await waitFor(() =>
+      expect(screen.getByRole('alert', { name: 'Application errors' })).toHaveTextContent(
+        'file_export execution: Failed',
+      ),
     );
-    expect(screen.getByRole('status', { name: 'Workflow status announcements' })).toHaveAttribute(
+    expect(screen.getByRole('status', { name: 'Application updates' })).toHaveAttribute(
       'aria-live',
       'polite',
+    );
+  });
+
+  it('labels every demo workflow step as simulated and omits labels in live mode', () => {
+    const { rerender } = render(
+      <WorkflowProgress steps={workflowSteps} sessionActive isSimulated mode="demo" />,
+    );
+    const items = within(
+      screen.getByRole('list', { name: 'Workflow steps' }),
+    ).getAllByRole('listitem');
+    items.forEach((item) => expect(within(item).getByText('Simulated')).toBeInTheDocument());
+
+    rerender(<WorkflowProgress steps={workflowSteps} sessionActive mode="live" />);
+    const liveItems = within(
+      screen.getByRole('list', { name: 'Workflow steps' }),
+    ).getAllByRole('listitem');
+    liveItems.forEach((item) =>
+      expect(within(item).queryByText('Simulated')).not.toBeInTheDocument(),
     );
   });
 });

@@ -5,6 +5,7 @@ import {
   HttpApiClient,
   MockApiClient,
   createApiClient,
+  createActionRequestKey,
   getDemoScenarioDefinition,
   type ApiClient,
   type DemoScenario,
@@ -238,6 +239,99 @@ describe('API clients', () => {
     expect(executeSpy).not.toHaveBeenCalled();
   });
 
+  it('repeats completion, rejection, and timeout-recovery with fixed IDs and fixed event order', async () => {
+    const completion = getDemoScenarioDefinition('completion');
+    const rejection = getDemoScenarioDefinition('rejection');
+    const timeout = getDemoScenarioDefinition('timeout-recovery');
+
+    expect(completion.sessionId).toBe('demo-session-completion');
+    expect(completion.actionId).toBe('demo-action-completion-001');
+    expect(rejection.sessionId).toBe('demo-session-rejection');
+    expect(rejection.actionId).toBe('demo-action-rejection-001');
+    expect(timeout.sessionId).toBe('demo-session-timeout-recovery');
+    expect(timeout.actionId).toBe('demo-action-timeout-001');
+
+    expect(completion.events.map((message) => message.sequence)).toEqual([1, 2, 3, 4, 5]);
+    expect(rejection.events.map((message) => message.sequence)).toEqual([1, 2, 3, 4, 5]);
+    expect(timeout.events.map((message) => message.sequence)).toEqual([1, 2, 3, 4, 5]);
+    expect(timeout.eventDelaysMs).toEqual([60, 120, 120, 140, 140]);
+    expect(timeout.approvalTimeoutDelayMs).toBe(180);
+    expect(timeout.outcomes).toEqual([
+      'transcript',
+      'plan',
+      'approval',
+      'approve',
+      'timeout',
+      'retry',
+      'execution',
+      'success',
+    ]);
+
+    expect(createActionRequestKey('pipeline', 'demo-completion-fixed')).toBe(
+      'req-pipeline-demo-completion-fixed',
+    );
+
+    const client = new MockApiClient({ demoScenario: 'completion' });
+
+    async function runCompletionOnce() {
+      const session = await client.createSession({ title: 'Document summary' });
+      await client.startSession({ session_id: session.id });
+      const pipeline = await client.runPipeline!({
+        session_id: session.id,
+        input_text: completion.inputText,
+      });
+      const result = await client.submitApprovalDecision!({
+        session_id: session.id,
+        action_id: String(pipeline.workflow.action_id),
+        approved: true,
+      });
+      expect(result.status).toBe('simulated_completed');
+    }
+
+    await runCompletionOnce();
+    expect(client.getExecutionCount()).toBe(1);
+    client.setDemoScenario('completion');
+    await runCompletionOnce();
+    expect(client.getExecutionCount()).toBe(1);
+
+    client.setDemoScenario('rejection');
+    const rejectionSession = await client.createSession({ title: 'Archive cleanup' });
+    await client.startSession({ session_id: rejectionSession.id });
+    const rejectionPipeline = await client.runPipeline!({
+      session_id: rejectionSession.id,
+      input_text: rejection.inputText,
+    });
+    const rejected = await client.submitApprovalDecision!({
+      session_id: rejectionSession.id,
+      action_id: String(rejectionPipeline.workflow.action_id),
+      approved: false,
+    });
+    expect(rejected.message).toMatch(/Rejected\. No action was taken\./);
+    expect(client.getExecutionCount()).toBe(0);
+
+    client.setDemoScenario('timeout-recovery');
+    const timeoutSession = await client.createSession({ title: 'Risk summary' });
+    await client.startSession({ session_id: timeoutSession.id });
+    const timeoutPipeline = await client.runPipeline!({
+      session_id: timeoutSession.id,
+      input_text: timeout.inputText,
+    });
+    const approvalRequest = {
+      session_id: timeoutSession.id,
+      action_id: String(timeoutPipeline.workflow.action_id),
+      approved: true,
+    };
+    const approvalOptions = { idempotencyKey: 'req-timeout-approval-fixed' };
+    await expect(
+      client.submitApprovalDecision!(approvalRequest, approvalOptions),
+    ).rejects.toMatchObject({ kind: 'timeout' });
+    const result = await client.submitApprovalDecision!(approvalRequest, approvalOptions);
+    expect(result.status).toBe('simulated_completed');
+    expect(client.getExecutionCount()).toBe(1);
+    expect(await client.submitApprovalDecision!(approvalRequest, approvalOptions)).toBe(result);
+    expect(client.getExecutionCount()).toBe(1);
+  });
+
   it('returns a distinct timeout error before data and succeeds only after an explicit retry', async () => {
     const client = new MockApiClient({
       journeyOutcome: 'timeout',
@@ -269,6 +363,14 @@ describe('API clients', () => {
 
   it('selects explicit demo and live modes through the configured client boundary', async () => {
     expect(resolveApiClientConfiguration({})).toEqual({ mode: 'demo', scenario: 'success' });
+    expect(resolveApiClientConfiguration({ VITE_API_DEMO_EXECUTION_TRACE: '1' })).toEqual({
+      mode: 'demo',
+      scenario: 'success',
+      traceMockExecutions: true,
+    });
+    expect(() => resolveApiClientConfiguration({ VITE_API_DEMO_EXECUTION_TRACE: 'true' })).toThrow(
+      'Unsupported VITE_API_DEMO_EXECUTION_TRACE: true',
+    );
     expect(resolveApiClientConfiguration({ VITE_API_CLIENT_MODE: 'demo' })).toEqual({
       mode: 'demo',
       scenario: 'success',
@@ -412,12 +514,12 @@ describe('API clients', () => {
           expect(def.executionDelayMs).toBe(0);
         } else {
           expect(def.outcomes).toEqual([
-            'timeout',
-            'retry',
             'transcript',
             'plan',
             'approval',
             'approve',
+            'timeout',
+            'retry',
             'execution',
             'success',
           ]);
@@ -521,6 +623,43 @@ describe('API clients', () => {
       });
       expect(events[events.length - 1].sequence).toBe(14);
 
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses the submitted request text in backend-mock pipeline transcript events', async () => {
+    const client = new BackendMockApiClient({
+      demoScenario: 'completion',
+      deferStreamUntilPipeline: true,
+      createId: () => 'backend-pipeline-session-001',
+    });
+    const events: SessionStreamMessage[] = [];
+    vi.useFakeTimers();
+    try {
+      const session = await client.createSession({ title: 'Document summary' });
+      await client.startSession({ session_id: session.id });
+      const stop = client.subscribeToSessionEvents(
+        { session_id: session.id },
+        { onEvent: (event) => events.push(event) },
+      );
+
+      await client.runPipeline({
+        session_id: session.id,
+        input_text: 'Summarize the release readiness notes.',
+      });
+      await vi.runAllTimersAsync();
+
+      expect(
+        events
+          .map(({ event }) => event)
+          .find((event) => event.type === 'user' && event.isFinal),
+      ).toMatchObject({
+        type: 'user',
+        isFinal: true,
+        text: 'Summarize the release readiness notes.',
+      });
       stop();
     } finally {
       vi.useRealTimers();
@@ -1182,6 +1321,116 @@ describe('API clients', () => {
     });
   });
 
+  it('times out the first approval, retries with the same key, and returns its cached result', async () => {
+    vi.useFakeTimers();
+
+    try {
+      const requestKey = 'req-approval-timeout-fixed';
+      const client = new MockApiClient({
+        demoScenario: 'timeout-recovery',
+        createId: () => 'fixed-timeout-session',
+      });
+      const session = await client.createSession({ title: 'Risk summary' });
+      await client.startSession({ session_id: session.id });
+      const pipelineRequest = {
+        session_id: session.id,
+        input_text: 'Summarize project risks.',
+      };
+      const pipeline = await client.runPipeline!(pipelineRequest);
+      const approvalRequest = {
+        session_id: session.id,
+        action_id: String(pipeline.workflow.action_id),
+        approved: true,
+      };
+      const approvalOptions = { idempotencyKey: requestKey };
+      const approvalSpy = vi.spyOn(client, 'submitApprovalDecision');
+      const firstAttempt = client.submitApprovalDecision!(approvalRequest, approvalOptions);
+      let firstAttemptRejected = false;
+      void firstAttempt.catch(() => {
+        firstAttemptRejected = true;
+      });
+
+      expect(getDemoScenarioDefinition('timeout-recovery').approvalTimeoutDelayMs).toBe(180);
+      await vi.advanceTimersByTimeAsync(179);
+      expect(firstAttemptRejected).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(firstAttempt).rejects.toMatchObject({
+        kind: 'timeout',
+        message: 'Mock request timed out. No response was received.',
+      });
+      expect(client.getExecutionCount()).toBe(0);
+
+      const retryAttempt = client.submitApprovalDecision!(approvalRequest, approvalOptions);
+      await vi.advanceTimersByTimeAsync(179);
+      expect(client.getExecutionCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      const result = await retryAttempt;
+      const replayedResult = await client.submitApprovalDecision!(approvalRequest, approvalOptions);
+
+      expect(result.status).toBe('simulated_completed');
+      expect(replayedResult).toBe(result);
+      expect(
+        approvalSpy.mock.calls.map(([, options]) => options?.idempotencyKey),
+      ).toEqual([requestKey, requestKey, requestKey]);
+      expect(client.getExecutionCount()).toBe(1);
+      expect(client.getExecutionCalls()).toHaveLength(1);
+      expect(client.getExecutionCalls()[0]?.idempotencyKey).toBe(requestKey);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not mark a mock action complete when its trace request fails', async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 404 }));
+    vi.stubGlobal('fetch', fetch);
+    const client = new BackendMockApiClient({
+      demoScenario: 'completion',
+      traceMockExecutions: true,
+      deferStreamUntilPipeline: true,
+      createId: () => 'trace-failure-session',
+    });
+    const session = await client.createSession({ title: 'Trace failure session' });
+    await client.startSession({ session_id: session.id });
+    const events: SessionStreamMessage[] = [];
+    const unsubscribe = client.subscribeToSessionEvents(
+      { session_id: session.id },
+      { onEvent: (message) => events.push(message) },
+    );
+
+    try {
+      const pipeline = await client.runPipeline({
+        session_id: session.id,
+        input_text: 'Summarize this document.',
+      });
+      await expect(
+        client.submitApprovalDecision({
+          session_id: session.id,
+          action_id: String(pipeline.workflow.action_id),
+          approved: true,
+        }),
+      ).rejects.toMatchObject({
+        kind: 'http',
+        status: 404,
+        message: expect.stringContaining('Trace unavailable'),
+      });
+
+      expect(client.getExecutionCount()).toBe(0);
+      const workflowEvents = events.flatMap((message) => [
+        message.event,
+        ...(message.relatedEvents ?? []),
+      ]);
+      expect(workflowEvents).toEqual(
+        expect.arrayContaining([expect.objectContaining({ type: 'workflow', status: 'failed' })]),
+      );
+      expect(workflowEvents).not.toEqual(
+        expect.arrayContaining([expect.objectContaining({ detail: 'Action completed.' })]),
+      );
+    } finally {
+      unsubscribe();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('counts demo mock executor calls and prevents duplicate execution under concurrent or repeated approvals', async () => {
     const mockClient = new MockApiClient({
       demoScenario: 'completion',
@@ -1211,7 +1460,12 @@ describe('API clients', () => {
     );
     expect(mockClient.getExecutionCount()).toBe(1);
     expect(mockClient.getExecutionCalls()).toEqual([
-      { actionId, sessionId: session.id, idempotencyKey: 'req-approval-1' },
+      {
+        callCount: 1,
+        actionId,
+        sessionId: session.id,
+        idempotencyKey: 'req-approval-1',
+      },
     ]);
 
     // BackendMockApiClient guards pending execution timers as well as completed actions

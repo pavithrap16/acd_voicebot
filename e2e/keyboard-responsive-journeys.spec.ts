@@ -100,11 +100,14 @@ async function openApprovalDialogByKeyboard(page: Page): Promise<{
   const approveButton = approval.getByRole('button', { name: /Approve action/ });
   const reviewButton = approval.getByRole('button', { name: /Review .* request/ });
 
-  await focusWithTab(page, rejectButton);
+  await focusWithTab(page, reviewButton);
+  await expect(reviewButton).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(rejectButton).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(approveButton).toBeFocused();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
   await expect(reviewButton).toBeFocused();
   await page.keyboard.press('Enter');
 

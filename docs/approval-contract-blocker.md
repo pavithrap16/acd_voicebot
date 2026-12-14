@@ -1,64 +1,39 @@
-# Approval integration blocker
+# Approval integration status
 
-**Status: Blocked: backend workflow integration, sufficient consent details, and safety proof required.**
+**Mock contract follow-up: implemented and locally verified. Production executor safety remains
+blocked.**
 
-Mock and backend-mock modes retain a clearly labeled local approval preview; those controls update
-local preview text and send no decision. In live mode, a verified pending-approval stream event can
-open an accessible dialog that sends the published `{ session_id?, action_id, approved, reason? }`
-request through the typed API client. It shows the HTTP response or error, but does not update
-workflow state from that response. The current backend route is a mock handler, so this UI/client
-test path does not prove a persisted decision, execution behavior, or rejection safety.
+The frontend live approval flow consumes session-bound approval events, displays operation and
+affected-resource details, requires the typed decision response to confirm its action/session and
+tool outcome, and uses correlated session events as the workflow-progress source of truth. Demo
+mode remains a clearly labeled local simulation.
 
-## Contract gaps
+## Implemented mock contract
 
-The backend pipeline can emit a `tool_approval_required` event with an action ID, tool name, risk
-level, and message. It does not provide the affected resource or operation parameters required
-for an informed user decision. The backend must publish those details, define allowed risk-level
-values, and correlate the approval to its session and workflow step.
+- `tool_approval_required` events include session, action, tool, risk, operation summary, affected
+  resource, workflow/step, and correlation identifiers.
+- Approval-gated tools are allowlisted, minimum risk is enforced, and an affected resource is
+  required before an approval can be created.
+- `POST /api/v1/approvals` requires `session_id` and verifies that the action belongs to it.
+  Responses include decision status, tool status, session/workflow/step identifiers, and the
+  originating correlation ID.
+- A newly resolved decision emits one `approval_resolved` session event with the full resolution
+  payload. Same-decision retries do not dispatch twice; opposite stale decisions return `409`,
+  unknown actions return `404`, and cross-session resolution returns `404`.
+- The frontend and backend mock suites, live integration flow, and rejection-zero-dispatch test
+  cover the contract. These checks exercise only the in-memory mock dispatcher.
 
-There is a `POST /api/v1/approvals` endpoint with the current request shape
-`{ session_id?, action_id, approved, reason? }` and response shape
-`{ action_id, status, message }`. However, the route currently returns a mock status and is not
-connected to the workflow gateway's pending approval or executor. It does not establish a
-persisted decision or provide the safety guarantees required for real approval controls.
+## Production limitations
 
-Before a decision can be treated as authoritative or safe, backend owners must:
+- Pending approvals, sessions, events, and idempotency state are in memory. Restart-safe durable
+  decisions and event delivery are not implemented.
+- The tool dispatcher is mock-only. No production executor, queue, scheduler, or protected external
+  side effect was exercised, so mock rejection tests do not establish production rejection safety.
+- Production authorization, provider wiring, persistence, and durable event ordering/replay remain
+  unspecified and unverified.
+- The HTTP response confirms the mock gateway decision and tool status; the live UI does not use it
+  as a substitute for correlated session events when updating workflow progress.
 
-- Connect the endpoint to the authoritative pending approval and execution boundary.
-- Publish required versus optional request fields, allowed values, response schema, status codes,
-  and errors for stale, duplicate, invalid, or unauthorized decisions.
-- Define idempotency and persisted decision semantics, including what happens if a request is
-  retried.
-- Supply the missing operation/resource details in the approval event or a typed lookup response.
-
-## Post-decision workflow events
-
-The route currently emits no authoritative post-decision workflow event. Backend owners must
-specify the exact event names and schemas emitted after approval and rejection, including:
-
-- Correlation identifiers linking the approval, workflow step, and any execution.
-- The allowed workflow status transitions and the event that authoritatively means completion.
-- Ordering, sequence/cursor, and replay behavior for these events.
-
-The UI must use verified backend events as the source of truth for decided and completed states.
-Do not infer completion from an HTTP decision response or from a later workflow step. Live UI
-announcements for approval opened, decided, and completed must correspond to their respective
-verified events.
-
-## Required backend rejection-safety test
-
-Add an integration test against the actual `POST /api/v1/approvals` handler and executor boundary.
-It must submit a valid approval, then reject it. Assert that:
-
-1. The response and persisted approval state unambiguously report rejection.
-2. The executor invocation count remains zero, and no execution job is scheduled, before or after
-   the rejection response.
-3. Replaying the same rejection request/event cannot execute the operation or change the decision
-   to approved.
-4. The response matches the published status code and schema.
-
-The test must exercise the real decision handler and execution boundary, not a UI mock or a
-client-only assertion. Until this test passes and the event/payload contract is complete, the live dialog must continue
-to label the backend response as unverified, warn that rejection safety is not established, and
-avoid presenting a decision response as workflow completion. The mock-mode preview must remain
-explicitly local.
+Do not represent the backend as production-ready until persistence, authorization, real executor
+integration, and rejection-safety tests at the actual side-effect boundary are implemented and
+verified.

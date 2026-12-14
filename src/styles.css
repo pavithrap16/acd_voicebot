@@ -2609,10 +2609,19 @@ h1 {
 
 .button-outline {
   min-height: 32px;
-  border-color: #626a7d;
+  border-color: #596176;
   background: white;
-  color: #626a7d;
+  color: #596176;
   font-size: 9px;
+}
+
+.button:disabled,
+.button-outline:disabled,
+.composer-send:disabled {
+  border-color: #70788b;
+  background: #e5e7ee;
+  color: #526074;
+  opacity: 1;
 }
 
 .privacy-card {

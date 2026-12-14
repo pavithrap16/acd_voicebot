@@ -14,11 +14,21 @@ const request: PendingApprovalRequest = {
   toolName: 'Draft agenda',
   riskLevel: 'medium',
   message: 'Create a draft agenda for review.',
+  operationSummary: 'Create a draft agenda for review.',
+  affectedResource: 'agenda.md',
+  workflowId: 'workflow-session-001',
+  stepId: 'action-001',
+  correlationId: 'corr-approval-1',
 };
 
 const response: ApprovalDecisionResponse = {
   action_id: request.actionId,
   status: 'rejected_by_user',
+  tool_status: 'cancelled',
+  session_id: request.sessionId,
+  workflow_id: request.workflowId,
+  step_id: request.stepId,
+  correlation_id: request.correlationId,
   message: 'The request was rejected.',
 };
 
@@ -54,7 +64,7 @@ describe('ApprovalDecisionDialog', () => {
     expect(
       within(dialog).getByText('Create a draft agenda for review.'),
     ).toBeInTheDocument();
-    expect(screen.getByText(/no affected-resource or operation details/i)).toBeInTheDocument();
+    expect(within(dialog).getByText('agenda.md')).toBeInTheDocument();
 
     await user.keyboard('{Shift>}{Tab}{/Shift}');
     expect(screen.getByRole('button', { name: 'Close review' })).toHaveFocus();
@@ -90,6 +100,11 @@ describe('ApprovalDecisionDialog', () => {
     const approvedResponse: ApprovalDecisionResponse = {
       action_id: request.actionId,
       status: 'approved_and_executed',
+      tool_status: 'executed',
+      session_id: request.sessionId,
+      workflow_id: request.workflowId,
+      step_id: request.stepId,
+      correlation_id: request.correlationId,
       message: 'The approved action completed.',
     };
     const client = { submitApprovalDecision: vi.fn().mockResolvedValue(approvedResponse) };
@@ -128,7 +143,7 @@ describe('ApprovalDecisionDialog', () => {
     expect(await screen.findByText(/Rejected\. No action was taken\./)).toBeInTheDocument();
     expect(await screen.findByText('The request was rejected.')).toBeInTheDocument();
     expect(
-      screen.getByText('Execution and final workflow state remain unverified.'),
+      screen.getByText('Approval state is held in memory and is lost on backend restart.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start a new request' })).toBeEnabled();
     await waitFor(() =>
@@ -148,6 +163,11 @@ describe('ApprovalDecisionDialog', () => {
     const approvedResponse: ApprovalDecisionResponse = {
       action_id: request.actionId,
       status: 'approved_and_executed',
+      tool_status: 'executed',
+      session_id: request.sessionId,
+      workflow_id: request.workflowId,
+      step_id: request.stepId,
+      correlation_id: request.correlationId,
       message: 'The backend returned an approval response.',
     };
     const submitApprovalDecision = vi.fn().mockReturnValue(pendingDecision);
@@ -181,7 +201,7 @@ describe('ApprovalDecisionDialog', () => {
       await screen.findByText('The backend returned an approval response.'),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Execution and final workflow state remain unverified.'),
+      screen.getByText('Approval state is held in memory and is lost on backend restart.'),
     ).toBeInTheDocument();
   });
 
@@ -294,7 +314,7 @@ describe('ApprovalDecisionDialog', () => {
     expect(screen.queryByText('The request was rejected.')).not.toBeInTheDocument();
   });
 
-  it('shows Approval requested with Awaiting approval until decision exists, and records decision separately from execution', async () => {
+  it('does not accept an approval response without the confirmed tool outcome', async () => {
     const user = userEvent.setup();
     const approvedDecisionOnly: ApprovalDecisionResponse = {
       action_id: request.actionId,
@@ -313,25 +333,19 @@ describe('ApprovalDecisionDialog', () => {
 
     expect(screen.getByText('Approval requested')).toBeInTheDocument();
     expect(screen.getByText('Awaiting approval')).toBeInTheDocument();
-    expect(
-      screen.getByText(/Draft agenda — Create a draft agenda for review\./),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Create a draft agenda for review.')).toBeInTheDocument();
     expect(screen.getByText('medium')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Approve action/ })).toBeEnabled();
     expect(screen.getByRole('button', { name: /Reject action/ })).toBeEnabled();
 
     await user.click(screen.getByRole('button', { name: /Approve action/ }));
     await waitFor(() =>
-      expect(onDecisionRecorded).toHaveBeenCalledWith({
-        request,
-        approved: true,
-        response: approvedDecisionOnly,
-      }),
+      expect(screen.getByRole('alert', { name: 'Application errors' })).toHaveTextContent(
+        'Approval decision failed. The backend did not confirm the requested approval outcome.',
+      ),
     );
-    const decisionHeading = screen.getByText(/Decision recorded · approved/);
-    expect(decisionHeading).toBeInTheDocument();
-    expect(decisionHeading).toHaveFocus();
-    expect(screen.queryByText('Awaiting approval')).not.toBeInTheDocument();
+    expect(onDecisionRecorded).not.toHaveBeenCalled();
+    expect(screen.getByText('Failed')).toBeInTheDocument();
   });
 
   it('guards double-clicks and repeated Enter presses on Approve with a single idempotent submission', async () => {
@@ -363,6 +377,11 @@ describe('ApprovalDecisionDialog', () => {
       resolveDecision({
         action_id: request.actionId,
         status: 'approved_and_executed',
+        tool_status: 'executed',
+        session_id: request.sessionId,
+        workflow_id: request.workflowId,
+        step_id: request.stepId,
+        correlation_id: request.correlationId,
         message: 'Executed once.',
       });
     });

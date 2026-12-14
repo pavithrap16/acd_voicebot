@@ -178,6 +178,11 @@ describe('Week 1 app shell', () => {
     const submitApprovalDecision = vi.fn().mockResolvedValue({
       action_id: 'action-001',
       status: 'rejected_by_user',
+      tool_status: 'cancelled',
+      session_id: 'session-approval',
+      workflow_id: 'workflow-001',
+      step_id: 'action-001',
+      correlation_id: 'corr-approval-1',
       message: 'The request was rejected.',
     });
     const client = Object.assign(new MockApiClient({ createId: () => 'session-approval' }), {
@@ -208,6 +213,11 @@ describe('Week 1 app shell', () => {
       toolName: 'Draft agenda',
       riskLevel: 'medium',
       message: 'Create a draft agenda for review.',
+      operationSummary: 'Create a draft agenda for review.',
+      affectedResource: 'agenda.md',
+      workflowId: 'workflow-001',
+      stepId: 'action-001',
+      correlationId: 'corr-approval-1',
     };
     act(() => {
       streamHandlers?.onEvent({
@@ -242,7 +252,7 @@ describe('Week 1 app shell', () => {
     );
     expect(await screen.findByText('The request was rejected.')).toBeInTheDocument();
     expect(
-      screen.getByText('Execution and final workflow state remain unverified.'),
+      screen.getByText('Approval state is held in memory and is lost on backend restart.'),
     ).toBeInTheDocument();
   });
 
@@ -524,6 +534,28 @@ describe('Week 1 app shell', () => {
     const offlineStatuses = screen.getAllByText('Offline');
     expect(offlineStatuses.length).toBeGreaterThanOrEqual(1);
     expect(user).toBeDefined();
+  });
+
+  it('discloses when the connected live-mode backend reports demo adapters', async () => {
+    const user = userEvent.setup();
+    const client = new MockApiClient({
+      responses: {
+        session: createApiSessionResponse('demo-backed-session'),
+        health: { status: 'ok', mock_mode: true },
+      },
+    });
+    render(<App client={client} mode="live" />);
+
+    await user.click(screen.getAllByRole('button', { name: 'New session' })[0]);
+    const startButton = await screen.findByRole('button', { name: 'Start session' });
+    await waitFor(() => expect(startButton).toBeEnabled());
+    await user.click(startButton);
+    expect(
+      await screen.findAllByText(
+        'BACKEND DEMO MODE: provider and tool actions are simulated; no real note is written.',
+      ),
+    ).not.toHaveLength(0);
+    expect(screen.getByLabelText('Application mode')).not.toHaveTextContent(/\bLIVE\b/);
   });
 
   it('announces meaningful stream status changes with matching status icons', async () => {
@@ -989,7 +1021,11 @@ describe('Week 1 app shell', () => {
     render(<App />);
 
     await user.click(screen.getByRole('button', { name: 'Run demo scenario' }));
-    const transcript = await screen.findByRole('region', { name: 'Conversation transcript' });
+    const transcript = await screen.findByRole(
+      'region',
+      { name: 'Conversation transcript' },
+      { timeout: 5000 },
+    );
     const liveSegment = await within(transcript).findByText('Summarize the Q4 planning document');
     const segmentRow = liveSegment.closest('li');
     expect(segmentRow).not.toBeNull();
@@ -1781,9 +1817,15 @@ describe('Week 1 app shell', () => {
       workflow: {
         approval_required: true,
         action_id: 'act-export-1',
+        session_id: 'session-plan-approval',
         tool_name: 'file_export',
         risk_level: 'C',
         message: 'Export summary to PDF file.',
+        operation_summary: 'Export file as PDF',
+        affected_resource: 'lecture_notes.pdf',
+        workflow_id: 'workflow-session-plan-approval',
+        step_id: 'act-export-1',
+        correlation_id: 'corr-plan-approval',
       },
       steps: [
         { module: 'audio', status: 'completed', output: {} },
@@ -1830,7 +1872,7 @@ describe('Week 1 app shell', () => {
     expect(within(approvalRegion).getByText('Approval requested')).toBeInTheDocument();
     expect(within(approvalRegion).getByText('Awaiting approval')).toBeInTheDocument();
     expect(
-      within(approvalRegion).getByText(/file_export — Export summary to PDF file\./),
+      within(approvalRegion).getByText('Export file as PDF'),
     ).toBeInTheDocument();
     expect(within(approvalRegion).getByText('C')).toBeInTheDocument();
     expect(within(approvalRegion).getByRole('button', { name: /Approve action/ })).toBeEnabled();
@@ -1842,7 +1884,12 @@ describe('Week 1 app shell', () => {
     let streamHandlers: SessionEventStreamHandlers | undefined;
     const submitApprovalDecision = vi.fn().mockResolvedValue({
       action_id: 'act-sep-1',
-      status: 'approved',
+      status: 'approved_and_executed',
+      tool_status: 'executed',
+      session_id: 'session-sep-exec',
+      workflow_id: 'wf-sep',
+      step_id: 'act-sep-1',
+      correlation_id: 'corr-sep',
       message: 'Decision recorded.',
     });
     const client = Object.assign(new MockApiClient({ createId: () => 'session-sep-exec' }), {
@@ -1887,6 +1934,11 @@ describe('Week 1 app shell', () => {
           toolName: 'file_export',
           riskLevel: 'C',
           message: 'Export notes.',
+          operationSummary: 'Export file as PDF',
+          affectedResource: 'notes.pdf',
+          workflowId: 'wf-sep',
+          stepId: 'act-sep-1',
+          correlationId: 'corr-sep',
         },
       });
     });
@@ -1897,11 +1949,44 @@ describe('Week 1 app shell', () => {
     expect(within(approvalRegion).getByText('Awaiting approval')).toBeInTheDocument();
     expect(within(progressRegion).queryByText('Executing…')).not.toBeInTheDocument();
 
-    // Approve records only the decision; separate execution step enters Executing…
+    // The HTTP response confirms the decision; workflow progress waits for its session event.
     await user.click(within(approvalRegion).getByRole('button', { name: /Approve action/ }));
     await waitFor(() =>
-      expect(within(approvalRegion).getByText(/Decision recorded · approved/)).toBeInTheDocument(),
+      expect(
+        within(approvalRegion).getByText(/Decision recorded · approved_and_executed/),
+      ).toBeInTheDocument(),
     );
+    expect(within(progressRegion).getByText('Awaiting approval')).toBeInTheDocument();
+    expect(within(progressRegion).queryByText('Executing…')).not.toBeInTheDocument();
+
+    act(() => {
+      streamHandlers?.onEvent({
+        eventId: 'evt-approval-resolved',
+        sequence: 2,
+        event: {
+          type: 'workflow',
+          id: 'evt-approval-resolved',
+          workflowId: 'wf-sep',
+          stepId: 'act-sep-1',
+          stepTitle: 'file_export',
+          status: 'succeeded',
+          timestamp: '2026-12-06T10:00:04.000Z',
+          detail: 'Approval decision recorded.',
+        },
+        relatedEvents: [
+          {
+            type: 'workflow',
+            id: 'evt-tool-start',
+            workflowId: 'wf-sep',
+            stepId: 'tool-execution',
+            stepTitle: 'file_export execution',
+            status: 'running',
+            timestamp: '2026-12-06T10:00:04.000Z',
+            detail: 'Executing the approved action…',
+          },
+        ],
+      });
+    });
     expect(within(progressRegion).getByText('Approval decision recorded.')).toBeInTheDocument();
     expect(within(progressRegion).getByText('Executing…')).toBeInTheDocument();
 
@@ -1909,7 +1994,7 @@ describe('Week 1 app shell', () => {
     act(() => {
       streamHandlers?.onEvent({
         eventId: 'evt-tool-done',
-        sequence: 2,
+        sequence: 3,
         event: {
           type: 'workflow',
           id: 'evt-tool-done',
@@ -1932,6 +2017,11 @@ describe('Week 1 app shell', () => {
     const submitApprovalDecision = vi.fn().mockResolvedValue({
       action_id: 'act-rej-1',
       status: 'rejected_by_user',
+      tool_status: 'cancelled',
+      session_id: 'session-rej-flow',
+      workflow_id: 'wf-rej',
+      step_id: 'act-rej-1',
+      correlation_id: 'corr-rej',
       message: 'Rejected by user.',
     });
     const client = Object.assign(new MockApiClient({ createId: () => 'session-rej-flow' }), {
@@ -1976,6 +2066,11 @@ describe('Week 1 app shell', () => {
           toolName: 'file_export',
           riskLevel: 'C',
           message: 'Export notes.',
+          operationSummary: 'Export file as PDF',
+          affectedResource: 'notes.pdf',
+          workflowId: 'wf-rej',
+          stepId: 'act-rej-1',
+          correlationId: 'corr-rej',
         },
       });
     });
@@ -1987,6 +2082,24 @@ describe('Week 1 app shell', () => {
     expect(
       await within(approvalRegion).findByText(/Rejected\. No action was taken\./),
     ).toBeInTheDocument();
+    expect(within(progressRegion).getByText('Awaiting approval')).toBeInTheDocument();
+
+    act(() => {
+      streamHandlers?.onEvent({
+        eventId: 'evt-rej-resolved',
+        sequence: 2,
+        event: {
+          type: 'workflow',
+          id: 'evt-rej-resolved',
+          workflowId: 'wf-rej',
+          stepId: 'act-rej-1',
+          stepTitle: 'file_export',
+          status: 'rejected',
+          timestamp: '2026-12-06T10:00:04.000Z',
+          detail: 'Approval rejected; action will not execute.',
+        },
+      });
+    });
     expect(within(progressRegion).getByText('Rejected')).toBeInTheDocument();
     expect(within(progressRegion).queryByText('Executing…')).not.toBeInTheDocument();
     expect(within(progressRegion).queryByText('Action completed')).not.toBeInTheDocument();

@@ -777,10 +777,16 @@ describe('API clients', () => {
         event_type: 'tool_approval_required',
         payload: {
           action_id: 'draft',
+          session_id: 'session / 001',
           tool_name: 'Draft agenda',
           risk_level: 'low',
           approval_required: true,
           message: 'Create a draft agenda.',
+          operation_summary: 'Create a draft agenda',
+          affected_resource: 'agenda.md',
+          workflow_id: 'workflow-session-001',
+          step_id: 'draft',
+          correlation_id: 'corr-session-001',
         },
       }),
       '2',
@@ -797,11 +803,116 @@ describe('API clients', () => {
           toolName: 'Draft agenda',
           riskLevel: 'low',
           message: 'Create a draft agenda.',
+          operationSummary: 'Create a draft agenda',
+          affectedResource: 'agenda.md',
+          workflowId: 'workflow-session-001',
+          stepId: 'draft',
+          correlationId: 'corr-session-001',
         },
       }),
     );
 
-    eventSource.emit('session_event', '{', '3');
+    eventSource.emit(
+      'session_event',
+      JSON.stringify({
+        ...backendEvent('session / 001', 3, 'workflow-event-incomplete', ''),
+        event_type: 'tool_approval_required',
+        payload: {
+          action_id: 'draft',
+          session_id: 'session / 001',
+          tool_name: 'Draft agenda',
+          risk_level: 'low',
+          approval_required: true,
+          operation_summary: 'Create a draft agenda',
+          affected_resource: 'agenda.md',
+          workflow_id: 'workflow-session-001',
+          step_id: 'draft',
+        },
+      }),
+      '3',
+    );
+    expect(onEvent.mock.lastCall?.[0].approvalRequest).toBeUndefined();
+
+    const approvalResolvedPayload = {
+      action_id: 'draft',
+      session_id: 'session / 001',
+      tool_name: 'Draft agenda',
+      workflow_id: 'workflow-session-001',
+      step_id: 'draft',
+      correlation_id: 'corr-session-001',
+    };
+    eventSource.emit(
+      'session_event',
+      JSON.stringify({
+        ...backendEvent('session / 001', 4, 'approval-rejected', ''),
+        event_type: 'approval_resolved',
+        payload: {
+          ...approvalResolvedPayload,
+          status: 'rejected_by_user',
+          tool_status: 'cancelled',
+          message: 'Action was rejected. No execution was performed.',
+        },
+      }),
+      '4',
+    );
+    expect(onEvent.mock.lastCall?.[0].event).toMatchObject({
+      type: 'workflow',
+      status: 'rejected',
+      workflowId: 'workflow-session-001',
+      correlationId: 'corr-session-001',
+    });
+
+    eventSource.emit(
+      'session_event',
+      JSON.stringify({
+        ...backendEvent('session / 001', 5, 'approval-approved', ''),
+        event_type: 'approval_resolved',
+        payload: {
+          ...approvalResolvedPayload,
+          status: 'approved_and_executed',
+          tool_status: 'executed',
+          message: 'Human approved action and execution completed.',
+        },
+      }),
+      '5',
+    );
+    expect(onEvent.mock.lastCall?.[0]).toMatchObject({
+      event: {
+        type: 'workflow',
+        status: 'succeeded',
+        workflowId: 'workflow-session-001',
+        correlationId: 'corr-session-001',
+      },
+      relatedEvents: [
+        {
+          type: 'workflow',
+          status: 'succeeded',
+          stepId: 'tool-execution',
+          workflowId: 'workflow-session-001',
+          correlationId: 'corr-session-001',
+        },
+      ],
+    });
+
+    eventSource.emit(
+      'session_event',
+      JSON.stringify({
+        ...backendEvent('session / 001', 6, 'approval-invalid', ''),
+        event_type: 'approval_resolved',
+        payload: {
+          ...approvalResolvedPayload,
+          status: 'rejected_by_user',
+          tool_status: 'executed',
+        },
+      }),
+      '6',
+    );
+    expect(onEvent.mock.lastCall?.[0].event).toMatchObject({
+      type: 'system',
+      text: 'Approval status could not be verified.',
+    });
+
+    eventSource.emit('session_event', '{', '7');
     expect(onError).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: 'invalid-response',
@@ -812,7 +923,7 @@ describe('API clients', () => {
     expect(onError).toHaveBeenLastCalledWith(
       expect.objectContaining({
         kind: 'network',
-        message: 'Session event stream disconnected; replay will resume after sequence 2.',
+        message: 'Session event stream disconnected; replay will resume after sequence 6.',
       }),
     );
     expect(onStatusChange).toHaveBeenLastCalledWith('reconnecting');
@@ -1149,7 +1260,11 @@ describe('API clients', () => {
   });
 
   it('sends an approval decision with only the required fields when optional fields are absent', async () => {
-    const request = { action_id: 'act-approve-1', approved: true } as const;
+    const request = {
+      session_id: 'session-001',
+      action_id: 'act-approve-1',
+      approved: true,
+    } as const;
     const response = {
       action_id: 'act-approve-1',
       status: 'approved_and_executed',
@@ -1187,6 +1302,7 @@ describe('API clients', () => {
 
     await expect(
       client.submitApprovalDecision({
+        session_id: 'session-001',
         action_id: 'act-123',
         approved: false,
       }),

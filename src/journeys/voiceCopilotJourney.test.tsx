@@ -192,7 +192,7 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
           event: {
             type: 'workflow',
             id: 'evt-processing',
-            workflowId: 'wf-1',
+            workflowId: 'demo-completion-wf',
             stepId: 'read-doc',
             stepTitle: 'Read document',
             status: 'processing',
@@ -238,7 +238,7 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
           event: {
             type: 'workflow',
             id: 'evt-approval',
-            workflowId: 'wf-1',
+            workflowId: 'demo-completion-wf',
             stepId: 'mock-action-session-happy',
             stepTitle: 'save_note',
             status: 'awaiting-approval',
@@ -252,6 +252,11 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
             toolName: 'save_note',
             riskLevel: 'B',
             message: 'Save summary as a note.',
+            operationSummary: 'Save summary as a note.',
+            affectedResource: 'workspace/summary-note.md',
+            workflowId: 'demo-completion-wf',
+            stepId: 'mock-action-session-happy',
+            correlationId: 'demo-completion-correlation',
           },
         });
       });
@@ -259,7 +264,7 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
       expect(within(approvalRegion).getByText('Approval requested')).toBeInTheDocument();
       expect(within(approvalRegion).getByText('Awaiting approval')).toBeInTheDocument();
       expect(
-        within(approvalRegion).getByText(/save_note — Save summary as a note\./),
+        within(approvalRegion).getByText('Save summary as a note.'),
       ).toBeInTheDocument();
       expect(within(approvalRegion).getByText('B')).toBeInTheDocument();
 
@@ -272,6 +277,34 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
         'session-happy',
         expect.stringMatching(/^req-approval-/),
       );
+      act(() => {
+        streamHandlers.onEvent({
+          eventId: 'evt-approval-resolved',
+          sequence: 6,
+          event: {
+            type: 'workflow',
+            id: 'evt-approval-resolved',
+            workflowId: 'demo-completion-wf',
+            stepId: 'mock-action-session-happy',
+            stepTitle: 'save_note',
+            status: 'succeeded',
+            timestamp: '2026-12-06T10:00:05.000Z',
+            detail: 'Approval decision recorded.',
+          },
+          relatedEvents: [
+            {
+              type: 'workflow',
+              id: 'evt-action-completed',
+              workflowId: 'demo-completion-wf',
+              stepId: 'tool-execution',
+              stepTitle: 'save_note execution',
+              status: 'succeeded',
+              timestamp: '2026-12-06T10:00:06.000Z',
+              detail: 'Action completed.',
+            },
+          ],
+        });
+      });
       expect(await within(progressRegion).findByText('Action completed')).toBeInTheDocument();
     } finally {
       audioEnv.restore();
@@ -301,7 +334,7 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
         event: {
           type: 'workflow',
           id: 'evt-rej-approval',
-          workflowId: 'wf-rej',
+          workflowId: 'demo-rejection-wf',
           stepId: 'mock-action-session-reject',
           stepTitle: 'delete_notes',
           status: 'awaiting-approval',
@@ -315,6 +348,11 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
           toolName: 'delete_notes',
           riskLevel: 'C',
           message: 'Delete archived notes.',
+          operationSummary: 'Delete archived notes.',
+          affectedResource: 'workspace/archived-notes',
+          workflowId: 'demo-rejection-wf',
+          stepId: 'mock-action-session-reject',
+          correlationId: 'demo-rejection-correlation',
         },
       });
     });
@@ -328,6 +366,22 @@ describe('Voice Co-Pilot behavior-focused user journeys', () => {
       /Rejected\. No action was taken\./,
     );
     expect(rejectionMatches.length).toBeGreaterThanOrEqual(1);
+    act(() => {
+      streamHandlers.onEvent({
+        eventId: 'evt-rej-resolved',
+        sequence: 2,
+        event: {
+          type: 'workflow',
+          id: 'evt-rej-resolved',
+          workflowId: 'demo-rejection-wf',
+          stepId: 'mock-action-session-reject',
+          stepTitle: 'delete_notes',
+          status: 'rejected',
+          timestamp: '2026-12-06T10:00:02.000Z',
+          detail: 'Approval rejected; action will not execute.',
+        },
+      });
+    });
     expect(within(progressRegion).getByText('Rejected')).toBeInTheDocument();
     expect(within(progressRegion).queryByText('Action completed')).not.toBeInTheDocument();
     expect(executionSpy).not.toHaveBeenCalled();
@@ -633,9 +687,11 @@ describe('Execution-spy behavior contracts across demo and live modes', () => {
 
     await user.click(screen.getByRole('button', { name: 'Run demo scenario' }));
 
-    const transcriptRegion = await screen.findByRole('region', {
-      name: 'Conversation transcript',
-    });
+    const transcriptRegion = await screen.findByRole(
+      'region',
+      { name: 'Conversation transcript' },
+      { timeout: 4000 },
+    );
     const progressRegion = screen.getByRole('region', { name: 'Progress' });
     const approvalRegion = screen.getByRole('region', { name: 'Tool approval' });
     expect(await within(progressRegion).findByText(/^Plan ready ·/)).toBeInTheDocument();

@@ -237,6 +237,17 @@ describeLiveBackend('Started Backend End-to-End Integration Test', () => {
 
     const actionId = String(pipelineResponse.workflow.action_id);
     expect(actionId).toMatch(/^act-[a-f0-9]+/);
+    expect(pipelineResponse.workflow).toMatchObject({
+      session_id: session.id,
+      tool_name: 'file_export',
+      risk_level: 'C',
+      approval_required: true,
+      workflow_id: `workflow-${session.id}`,
+      step_id: actionId,
+      correlation_id: pipelineResponse.correlation_id,
+    });
+    expect(pipelineResponse.workflow.operation_summary).toBe('Export file as PDF');
+    expect(pipelineResponse.workflow.affected_resource).toBe('lecture_notes.pdf');
 
     // Wait for SSE broadcast of events to arrive from backend
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -247,6 +258,11 @@ describeLiveBackend('Started Backend End-to-End Integration Test', () => {
     expect(approvalEvent?.approvalRequest?.actionId).toBe(actionId);
     expect(approvalEvent?.approvalRequest?.toolName).toBe('file_export');
     expect(approvalEvent?.approvalRequest?.riskLevel).toBe('C');
+    expect(approvalEvent?.approvalRequest?.operationSummary).toBe('Export file as PDF');
+    expect(approvalEvent?.approvalRequest?.affectedResource).toBe('lecture_notes.pdf');
+    expect(approvalEvent?.approvalRequest?.workflowId).toBe(`workflow-${session.id}`);
+    expect(approvalEvent?.approvalRequest?.stepId).toBe(actionId);
+    expect(approvalEvent?.approvalRequest?.correlationId).toBe(pipelineResponse.correlation_id);
 
     // 6. Submit approval decision on real backend (POST /api/v1/approvals)
     // 6a. Decision: Approve
@@ -258,8 +274,31 @@ describeLiveBackend('Started Backend End-to-End Integration Test', () => {
     });
     expect(approveResponse.action_id).toBe(actionId);
     expect(approveResponse.status).toBe('approved_and_executed');
+    expect(approveResponse.tool_status).toBe('executed');
+    expect(approveResponse.session_id).toBe(session.id);
+    expect(approveResponse.workflow_id).toBe(`workflow-${session.id}`);
+    expect(approveResponse.step_id).toBe(actionId);
+    expect(approveResponse.correlation_id).toBe(pipelineResponse.correlation_id);
     expect(approveResponse.message).toContain('Human approved action');
     expect(approveResponse.message).toContain('execution completed');
+    await waitFor(() => {
+      expect(
+        receivedMessages.some(
+          (message) =>
+            message.event.type === 'workflow' &&
+            message.event.stepId === actionId &&
+            message.event.status === 'succeeded' &&
+            message.event.correlationId === pipelineResponse.correlation_id &&
+            message.relatedEvents?.some(
+              (related) =>
+                related.type === 'workflow' &&
+                related.stepId === 'tool-execution' &&
+                related.status === 'succeeded' &&
+                related.correlationId === pipelineResponse.correlation_id,
+            ),
+        ),
+      ).toBe(true);
+    });
 
     // The backend rejects an opposite decision after an action is resolved.
     await expect(
@@ -284,6 +323,10 @@ describeLiveBackend('Started Backend End-to-End Integration Test', () => {
     const rejectionActionId = String(rejectionPipeline.workflow.action_id);
     expect(rejectionActionId).toMatch(/^act-[a-f0-9]+/);
     expect(rejectionActionId).not.toBe(actionId);
+    expect(rejectionPipeline.workflow.session_id).toBe(session.id);
+    expect(rejectionPipeline.workflow.workflow_id).toBe(`workflow-${session.id}`);
+    expect(rejectionPipeline.workflow.step_id).toBe(rejectionActionId);
+    expect(rejectionPipeline.workflow.correlation_id).toBe(rejectionPipeline.correlation_id);
 
     const rejectResponse = await client.submitApprovalDecision({
       session_id: session.id,
@@ -293,17 +336,25 @@ describeLiveBackend('Started Backend End-to-End Integration Test', () => {
     });
     expect(rejectResponse.action_id).toBe(rejectionActionId);
     expect(rejectResponse.status).toBe('rejected_by_user');
-    expect(rejectResponse.message).toContain('Human rejected action');
-    expect(rejectResponse.message).toContain('Execution cancelled');
+    expect(rejectResponse.tool_status).toBe('cancelled');
+    expect(rejectResponse.session_id).toBe(session.id);
+    expect(rejectResponse.workflow_id).toBe(`workflow-${session.id}`);
+    expect(rejectResponse.step_id).toBe(rejectionActionId);
+    expect(rejectResponse.correlation_id).toBe(rejectionPipeline.correlation_id);
+    expect(rejectResponse.message).toContain('Action was rejected');
+    expect(rejectResponse.message).toContain('No execution was performed');
     await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(
-      receivedMessages.some(
-        (message) =>
-          message.event.type === 'workflow' &&
-          message.event.stepId === rejectionActionId &&
-          message.event.status === 'rejected',
-      ),
-    ).toBe(true);
+    await waitFor(() => {
+      expect(
+        receivedMessages.some(
+          (message) =>
+            message.event.type === 'workflow' &&
+            message.event.stepId === rejectionActionId &&
+            message.event.status === 'rejected' &&
+            message.event.correlationId === rejectionPipeline.correlation_id,
+        ),
+      ).toBe(true);
+    });
 
     // 7. Audio upload path through real backend pipeline
     // Sends base64-encoded PCM audio

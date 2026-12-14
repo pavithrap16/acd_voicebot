@@ -1,6 +1,6 @@
 # Week 4 status
 
-**Updated:** 2026-12-13
+**Updated:** 2026-12-14
 
 ## Release closeout
 
@@ -11,13 +11,25 @@
   and [push run
   #49116977803](https://github.com/rakshithajraikar-cell/acd_voicebot/actions/runs/49116977803).
 - The final demo was delivered on **2026-12-13** (release owner confirmation).
-- The release owner reports that the support contact is filled in. However,
-  the checked-in [troubleshooting guide](./troubleshooting.md) still contains
-  the support-contact TODO, so the repository documentation does not yet
-  reflect that completion.
+- The [troubleshooting guide](./troubleshooting.md) now directs users to their
+  team's approved support channel without inventing an unconfirmed contact.
 
 ## Verified
 
+- **Final local implementation verification — 2026-12-14.**
+  Backend pytest passed (**77 passed**); frontend unit tests passed (**197
+  passed, 5 skipped**); browser E2E passed (**22 passed**); live integration
+  passed (**5 passed**) against the local FastAPI backend in Demo Mode;
+  frontend lint and production build passed; and `git diff --check` passed.
+  Provider calls use mocked HTTP responses, and no real provider credentials
+  were used. Remote CI and real-provider verification remain separate gates.
+- **Latest integration rerun — verified locally (2026-12-14).** After tightening
+  the approval event assertions and the timeout-retry journey test, the backend
+  suite passed (**73 passed**), frontend unit tests passed (**196 passed, 5
+  skipped**), live integration passed (**5 passed**) against the backend in
+  mock mode, browser E2E passed (**22 passed**), and frontend lint and
+  production build passed. `git diff --check` passed in both worktrees. These
+  those earlier changes remain separate from the current final rerun and remote CI.
 - **Clean-clone setup — verified locally, not on CI (2026-12-13).** Tested
   from a temporary clone with Node.js `v26.7.0`. All commands exited
   successfully:
@@ -56,6 +68,15 @@
   skipped**), `npm run build`, and `npm run test:e2e` (**22 passed**) passed.
   Speech synthesis behavior was tested with a mocked browser API in unit
   tests, not manually across browsers or assistive technologies.
+- **Approval-contract follow-up — verified in the current worktrees, not merged
+  or covered by remote CI.** The backend mock now binds approval decisions to
+  sessions, returns correlated decision/tool statuses, publishes operation and
+  affected-resource details, and records resolution events. The frontend checks
+  confirmed outcomes and waits for correlated session events before changing
+  live workflow progress. Validation: lint and production build passed; unit
+  tests **196 passed, 5 skipped**; browser E2E **22 passed**; live integration
+  **5 passed** against the local mock backend; backend pytest **73 passed**.
+  Production persistence and executor safety remain open.
 - Automated journeys cover normal completion, rejected approval, timeout
   recovery, keyboard operation, responsive layouts, and the mock execution
   trace failure path. The full suite includes a 200% zoom scenario. See
@@ -89,11 +110,9 @@
   remain deferred because there is no verified backend privacy/context contract;
   the screen-context switch remains an explicit simulation and does not capture
   or upload pixels.
-- **Support-contact documentation mismatch:** the release owner reports that
-  the contact has been filled in, but the checked-in
-  [troubleshooting guide](./troubleshooting.md) still contains the TODO. Sync
-  the approved contact into that guide before treating the documentation
-  requirement as verified.
+- **Support contact:** no named address or issue tracker has been confirmed.
+  The guide directs users to the team's approved communication channel rather
+  than publishing an unverified contact.
 - The non-screen-reader manual review was limited to the approval dialog and
   scenario selector. A minimal secret-free workflow is configured at
   `.github/workflows/ci.yml` for install, lint, unit tests, build, and demo-mode
@@ -107,10 +126,12 @@
   keeps pending state in memory; the production workflow/executor boundary,
   durable decision state, and production-side rejection guarantee remain
   unverified.
-- **Event contract gaps:** the basic approval request/response and mock
-  resolution event are exercised. The backend contract still lacks operation
-  parameters, affected-resource details, workflow/step correlation, and a
-  defined durable post-decision/completion event ordering and replay contract.
+- **Production event durability:** the mock contract now includes operation
+  summary, affected resource, workflow/step/correlation identifiers, and an
+  `approval_resolved` session event. These are in-memory mock guarantees only;
+  durable post-decision/completion ordering and replay at a production
+  execution boundary remain unverified. See
+  [approval-contract-blocker.md](./approval-contract-blocker.md).
 - **Executor rejection safety:** mock-mode zero-execution checks do not prove
   that a real executor, queue, scheduler, or dispatcher cannot run after
   rejection. Instrument and test the actual execution boundary, including

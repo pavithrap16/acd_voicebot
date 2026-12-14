@@ -485,6 +485,7 @@ function AppContent({
   const previousPipelineState = useRef<PipelineState>(pipelineState);
   const previousEventStreamStatus = useRef(eventStream.status);
   const [lastApiResponse, setLastApiResponse] = useState<ApiResponseData | null>(null);
+  const backendDemoMode = mode === 'live' && lastApiResponse?.health.mock_mode === true;
   const visibleApiState = useMemo<ApiLoadState>(() => {
     if (transportOffline) return { status: 'offline' };
     if (apiState.status === 'offline' && !apiState.fromLiveError && networkStatus === 'online') {
@@ -750,36 +751,6 @@ function AppContent({
     await endSession();
   }
 
-  function startActionExecutionStep(
-    request: PendingApprovalRequest,
-    response: { action_id: string; status: string; message: string },
-    timestamp: string,
-  ): WorkflowStep {
-    // MOCK-ONLY ASSUMPTION: confirm with backend
-    const executionStatus: WorkflowStepStatus =
-      response.status === 'approved_and_executed' || response.status === 'simulated_completed'
-        ? 'completed'
-        : response.status === 'failed'
-          ? 'failed'
-          : 'running';
-
-    return {
-      workflowId: `pipeline-${request.sessionId}`,
-      stepId: 'tool-execution',
-      stepTitle: `${request.toolName} execution`,
-      status: executionStatus,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-      ...(executionStatus === 'running' ? { startedAt: timestamp } : { finishedAt: timestamp }),
-      detail:
-        executionStatus === 'completed'
-          ? response.message
-          : executionStatus === 'failed'
-            ? response.message
-            : 'Executing the approved action…',
-    };
-  }
-
   function handleApprovalDecisionRecorded({
     request,
     approved,
@@ -789,95 +760,70 @@ function AppContent({
     approved: boolean;
     response: { action_id: string; status: string; message: string };
   }) {
-    if (mode === 'demo') {
-      setMockExecutionCalls(client.getExecutionCalls?.() ?? []);
-      const definition = getDemoScenarioDefinition(selectedDemoScenario);
-      const isRejected = !approved || response.status.includes('reject');
-      const timestamp = new Date(definition.baseTimestampMs + 6000).toISOString();
-      if (isRejected) {
-        setRecordedDecisionSteps([
-          {
-            workflowId: `pipeline-${request.sessionId}`,
-            stepId: request.actionId,
-            stepTitle: request.toolName,
-            status: 'rejected',
-            createdAt: timestamp,
-            updatedAt: timestamp,
-            finishedAt: timestamp,
-            detail: 'Rejected. No action was taken.',
-          },
-        ]);
-        return;
-      }
-
-      const approvalStep: WorkflowStep = {
-        workflowId: `pipeline-${request.sessionId}`,
-        stepId: request.actionId,
-        stepTitle: request.toolName,
-        status: 'succeeded',
-        createdAt: timestamp,
-        updatedAt: timestamp,
-        finishedAt: timestamp,
-        detail: 'Approval decision recorded.',
-      };
-      const executionStartStep: WorkflowStep = {
-        workflowId: `pipeline-${request.sessionId}`,
-        stepId: 'tool-execution',
-        stepTitle: `${request.toolName} execution`,
-        status: 'running',
-        createdAt: timestamp,
-        updatedAt: timestamp,
-        startedAt: timestamp,
-        detail: 'Executing the approved action…',
-      };
-      setRecordedDecisionSteps([approvalStep, executionStartStep]);
-
-      const completedTimestamp = new Date(definition.baseTimestampMs + 7000).toISOString();
+    if (mode !== 'demo') return;
+    setMockExecutionCalls(client.getExecutionCalls?.() ?? []);
+    const definition = getDemoScenarioDefinition(selectedDemoScenario);
+    const isRejected = !approved || response.status.includes('reject');
+    const timestamp = new Date(definition.baseTimestampMs + 6000).toISOString();
+    if (isRejected) {
       setRecordedDecisionSteps([
-        approvalStep,
         {
-          ...executionStartStep,
-          status: 'completed',
-          updatedAt: completedTimestamp,
-          finishedAt: completedTimestamp,
-          detail: 'Action completed.',
+          workflowId: `pipeline-${request.sessionId}`,
+          stepId: request.actionId,
+          stepTitle: request.toolName,
+          status: 'rejected',
+          createdAt: timestamp,
+          updatedAt: timestamp,
+          finishedAt: timestamp,
+          detail: 'Rejected. No action was taken.',
         },
       ]);
-      if (definition.completionEvent) {
-        dispatchStreamEvent({
-          type: 'stream-message',
-          message: {
-            eventId: `${definition.completionEvent.eventId}-${request.sessionId}`,
-            sequence: 6,
-            event: definition.completionEvent.event,
-          },
-        });
-      }
       return;
     }
 
-    const now = new Date().toISOString();
-    const isRejected = !approved || response.status.includes('reject');
     const approvalStep: WorkflowStep = {
       workflowId: `pipeline-${request.sessionId}`,
       stepId: request.actionId,
       stepTitle: request.toolName,
-      status: isRejected ? 'rejected' : 'succeeded',
-      createdAt: now,
-      updatedAt: now,
-      finishedAt: now,
-      detail: isRejected ? 'Rejected. No action was taken.' : 'Approval decision recorded.',
+      status: 'succeeded',
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      finishedAt: timestamp,
+      detail: 'Approval decision recorded.',
     };
+    const executionStartStep: WorkflowStep = {
+      workflowId: `pipeline-${request.sessionId}`,
+      stepId: 'tool-execution',
+      stepTitle: `${request.toolName} execution`,
+      status: 'running',
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      startedAt: timestamp,
+      detail: 'Executing the approved action…',
+    };
+    setRecordedDecisionSteps([approvalStep, executionStartStep]);
 
-    // Guard: Reject (approved === false or rejected status) must only record the rejection
-    // and never call the action-execution step in any client mode.
-    if (isRejected) {
-      setRecordedDecisionSteps([approvalStep]);
-      return;
+    const completedTimestamp = new Date(definition.baseTimestampMs + 7000).toISOString();
+    setRecordedDecisionSteps([
+      approvalStep,
+      {
+        ...executionStartStep,
+        status: 'completed',
+        updatedAt: completedTimestamp,
+        finishedAt: completedTimestamp,
+        detail: 'Action completed.',
+      },
+    ]);
+    if (definition.completionEvent) {
+      dispatchStreamEvent({
+        type: 'stream-message',
+        message: {
+          eventId: `${definition.completionEvent.eventId}-${request.sessionId}`,
+          sequence: 6,
+          event: definition.completionEvent.event,
+        },
+      });
     }
-
-    const executionStep = startActionExecutionStep(request, response, now);
-    setRecordedDecisionSteps([approvalStep, executionStep]);
   }
 
   function handleStartNewRequest() {
@@ -1046,25 +992,46 @@ function AppContent({
           ),
         );
       }
-      // MOCK-ONLY ASSUMPTION: confirm with backend (workflow approval sub-fields are unconfirmed)
+      const workflow = response.workflow;
+      const actionId = workflow.action_id;
+      const toolName = workflow.tool_name;
+      const workflowSessionId = workflow.session_id;
+      const operationSummary = workflow.operation_summary;
+      const affectedResource = workflow.affected_resource;
+      const preview = workflow.preview;
+      const workflowId = workflow.workflow_id;
+      const stepId = workflow.step_id;
+      const correlationId = workflow.correlation_id;
       if (
-        response.workflow.approval_required === true &&
-        typeof response.workflow.action_id === 'string' &&
-        typeof response.workflow.tool_name === 'string'
+        workflow.approval_required === true &&
+        typeof actionId === 'string' &&
+        typeof toolName === 'string' &&
+        workflowSessionId === activeSessionId &&
+        typeof operationSummary === 'string' &&
+        typeof affectedResource === 'string' &&
+        typeof workflowId === 'string' &&
+        typeof stepId === 'string' &&
+        typeof correlationId === 'string'
       ) {
         setPendingApproval(
           (current) =>
             current ?? {
-              eventId: response.request_id ?? (response.workflow.action_id as string),
+              eventId: response.request_id ?? actionId,
               sessionId: activeSessionId,
-              actionId: response.workflow.action_id as string,
-              toolName: response.workflow.tool_name as string,
+              actionId,
+              toolName,
               riskLevel:
-                typeof response.workflow.risk_level === 'string'
-                  ? response.workflow.risk_level
+                typeof workflow.risk_level === 'string'
+                  ? workflow.risk_level
                   : 'Unspecified',
               message:
-                typeof response.workflow.message === 'string' ? response.workflow.message : '',
+                typeof workflow.message === 'string' ? workflow.message : '',
+              operationSummary,
+              affectedResource,
+              ...(typeof preview === 'string' ? { preview } : {}),
+              workflowId,
+              stepId,
+              correlationId,
             },
         );
       }
@@ -1191,6 +1158,7 @@ function AppContent({
       isCreatingSession={isCreatingSession}
       networkStatus={networkStatus}
       mode={mode}
+      backendDemoMode={backendDemoMode}
     >
       <main className="main-content" id="main-content" tabIndex={-1}>
         <div className="page-heading" aria-busy={isCreatingSession}>
@@ -1268,7 +1236,7 @@ function AppContent({
                   <span className="event-count">
                     {events.length} {events.length === 1 ? 'moment' : 'moments'}
                   </span>
-                  <ModeBanner mode={mode} compact />
+                  <ModeBanner mode={mode} compact backendDemoMode={backendDemoMode} />
                 </div>
                 <div className="transcript-tools">
                   <button
@@ -1324,7 +1292,7 @@ function AppContent({
                   )}
                   {pipelineState.status === 'success' && (
                     <>
-                      <ModeBanner mode={mode} compact />
+                      <ModeBanner mode={mode} compact backendDemoMode={backendDemoMode} />
                       <span
                         className="approval-result-heading"
                       >
@@ -1564,7 +1532,7 @@ function AppContent({
                   <CheckCircle2 size={16} aria-hidden="true" />
                 </span>
               </div>
-              <ModeBanner mode={mode} compact />
+              <ModeBanner mode={mode} compact backendDemoMode={backendDemoMode} />
               <p className="panel-description">
                 Typed client using the configured session, event-stream, pipeline, and approval
                 routes.
@@ -1701,7 +1669,7 @@ function AppContent({
               {import.meta.env.DEV && apiResponse && (
                 <details className="api-developer-details">
                   <summary>Developer details · raw API responses</summary>
-                  <ModeBanner mode={mode} compact />
+                  <ModeBanner mode={mode} compact backendDemoMode={backendDemoMode} />
                   <div className="api-response-details">
                     <section className="api-session-details" aria-labelledby="api-session-details">
                       <h3 id="api-session-details">Session response</h3>
@@ -1856,6 +1824,7 @@ function AppContent({
               request={pendingApproval}
               client={client}
               mode={mode}
+              backendDemoMode={backendDemoMode}
               onDecisionRecorded={handleApprovalDecisionRecorded}
               onStartNewRequest={handleStartNewRequest}
             />

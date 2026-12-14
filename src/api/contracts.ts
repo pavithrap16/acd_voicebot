@@ -36,7 +36,7 @@ export type ApprovalDecisionError = ApiErrorPayload;
 export type ApprovalDecisionStatus = string;
 
 export type ApprovalDecisionRequest = Readonly<{
-  session_id?: string | null;
+  session_id: string;
   action_id: string;
   approved: boolean;
   reason?: string | null;
@@ -45,7 +45,13 @@ export type ApprovalDecisionRequest = Readonly<{
 export type ApprovalDecisionResponse = Readonly<{
   action_id: string;
   status: ApprovalDecisionStatus;
+  tool_status?: string;
+  session_id?: string;
+  workflow_id?: string;
+  step_id?: string;
+  correlation_id?: string | null;
   message: string;
+  result?: Readonly<Record<string, unknown>> | null;
 }>;
 
 export const API_ROUTES = {

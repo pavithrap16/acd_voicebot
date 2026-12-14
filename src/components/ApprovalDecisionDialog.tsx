@@ -207,10 +207,7 @@ export function ApprovalDecisionDialog({
       decisionIdempotencyKeysRef.current.get(requestKey) ?? createActionRequestKey('approval');
     decisionIdempotencyKeysRef.current.set(requestKey, idempotencyKey);
     const decision = approved ? 'approve' : 'reject';
-    const isRetrying =
-      mode === 'demo' &&
-      decisionState.status === 'error' &&
-      decisionState.failureKind === 'timeout';
+    const isRetrying = decisionState.status === 'error' && decisionState.failureKind === 'timeout';
     setDecisionState({ status: 'submitting', decision, isRetrying });
 
     try {
@@ -277,8 +274,7 @@ export function ApprovalDecisionDialog({
           ? error.message
           : 'The approval decision request failed.';
       setDecisionState({ status: 'error', decision, failureKind, httpStatus, message });
-      if (mode === 'demo' && failureKind === 'timeout') {
-        // MOCK-ONLY ASSUMPTION: confirm with backend; retries reuse the same idempotency key.
+      if (failureKind === 'timeout') {
         attemptedActionKeysRef.current.delete(requestKey);
       }
     } finally {
@@ -305,6 +301,8 @@ export function ApprovalDecisionDialog({
 
   const alreadyAttempted = requestKey ? attemptedActionKeysRef.current.has(requestKey) : false;
   const canSubmit = typeof client.submitApprovalDecision === 'function' && !alreadyAttempted;
+  const canRetryTimedOutDecision =
+    decisionState.status === 'error' && decisionState.failureKind === 'timeout';
   const isRejectedOutcome =
     decisionState.status === 'success' &&
     (!decisionState.approved || decisionState.response.status.includes('reject'));
@@ -465,11 +463,11 @@ export function ApprovalDecisionDialog({
           </strong>
           <span>{decisionState.message}</span>
           <span>
-            {mode === 'demo' && decisionState.failureKind === 'timeout'
-              ? 'A demo retry reuses the same request key. MOCK-ONLY ASSUMPTION: confirm with backend.'
+            {canRetryTimedOutDecision
+              ? 'The first request may have been processed. Retrying the same decision returns the existing result instead of executing it twice.'
               : 'Backend state may be unknown. This interface will not resubmit because duplicate decision handling has not been verified.'}
           </span>
-          {mode === 'demo' && decisionState.failureKind === 'timeout' && (
+          {canRetryTimedOutDecision && (
             <button
               className="button button-outline"
               type="button"
@@ -573,11 +571,11 @@ export function ApprovalDecisionDialog({
                 </strong>
                 <span>{decisionState.message}</span>
                 <span>
-                  {mode === 'demo' && decisionState.failureKind === 'timeout'
-                    ? 'A demo retry reuses the same request key. MOCK-ONLY ASSUMPTION: confirm with backend.'
+                  {canRetryTimedOutDecision
+                    ? 'The first request may have been processed. Retrying the same decision returns the existing result instead of executing it twice.'
                     : 'Backend state may be unknown. Duplicate decision handling is unverified, so no automatic retry is offered.'}
                 </span>
-                {mode === 'demo' && decisionState.failureKind === 'timeout' && (
+                {canRetryTimedOutDecision && (
                   <button
                     className="button button-outline"
                     type="button"

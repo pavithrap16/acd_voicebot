@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiClientError, HttpApiClient, type SessionEventStreamStatus } from './client';
 import App from '../App';
@@ -15,6 +15,15 @@ const LIVE_BACKEND_ENABLED = (() => {
   return flag === '1' || flag === 'true';
 })();
 const describeLiveBackend = describe.skipIf(!LIVE_BACKEND_ENABLED);
+const NOTES_DIRECTORY = (
+  globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }
+).process?.env?.NOTES_DIR;
+type NodeFsModule = {
+  readdirSync: (path: string) => string[];
+  default?: NodeFsModule;
+};
+const fsModuleName = 'node:fs';
+const fsPromise: Promise<NodeFsModule> = import(/* @vite-ignore */ fsModuleName);
 
 type NodeIncomingMessage = {
   on: (event: string, listener: (arg?: unknown) => void) => void;
@@ -159,10 +168,215 @@ function createRealHttpEventSource(urlStr: string): EventSource {
   return es as unknown as EventSource;
 }
 
+function createLiveClient(fetchImpl?: typeof fetch): HttpApiClient {
+  return new HttpApiClient({
+    baseUrl: BACKEND_URL,
+    fetchImpl,
+    eventSourceFactory: createRealHttpEventSource,
+  });
+}
+
+async function submitSaveNoteRequest(
+  user: ReturnType<typeof userEvent.setup>,
+  content: string,
+): Promise<HTMLElement> {
+  const newSessionButton = screen.getAllByRole('button', { name: 'New session' })[0];
+  if (!newSessionButton) throw new Error('The New session control was not rendered.');
+  await user.click(newSessionButton);
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Creating session' })).not.toBeInTheDocument(),
+  );
+
+  const startButton = await screen.findByRole('button', { name: 'Start session' });
+  await waitFor(() => expect(startButton).toBeEnabled());
+  await user.click(startButton);
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'End or stop session' })).toBeEnabled(),
+  );
+
+  const requestInput = await screen.findByRole('textbox', { name: 'Text request input' });
+  await waitFor(() => expect(requestInput).toBeEnabled());
+  await user.type(requestInput, `Please save note: ${content}`);
+  await user.click(screen.getByRole('button', { name: 'Send request' }));
+
+  const approval = await screen.findByRole('region', { name: 'Tool approval' });
+  await within(approval).findByText('Approval requested');
+  return approval;
+}
+
+async function openApprovalReview(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
+  const approval = screen.getByRole('region', { name: 'Tool approval' });
+  await user.click(within(approval).getByRole('button', { name: /Review .* request/ }));
+  return screen.findByRole('dialog', { name: 'Review tool approval' });
+}
+
+async function getBackendExecutionCount(): Promise<number> {
+  const response = await fetch(`${BACKEND_URL}/api/v1/health/aggregate`);
+  expect(response.ok).toBe(true);
+  const payload: unknown = await response.json();
+  if (typeof payload !== 'object' || payload === null || !('checks' in payload)) {
+    throw new Error('Backend aggregate health response has no checks object.');
+  }
+  const checks = payload.checks;
+  if (typeof checks !== 'object' || checks === null || !('workflow_gateway' in checks)) {
+    throw new Error('Backend aggregate health response has no workflow gateway status.');
+  }
+  const workflow = checks.workflow_gateway;
+  if (
+    typeof workflow !== 'object' ||
+    workflow === null ||
+    !('executed_tools_count' in workflow) ||
+    typeof workflow.executed_tools_count !== 'number'
+  ) {
+    throw new Error('Backend workflow health response has no execution count.');
+  }
+  return workflow.executed_tools_count;
+}
+
+async function assertBackendDemoMode(): Promise<void> {
+  const health = await createLiveClient().healthCheck();
+  expect(health.mock_mode).toBe(true);
+  expect(await readNoteFiles()).toEqual([]);
+}
+
+async function readNoteFiles(): Promise<string[]> {
+  if (!NOTES_DIRECTORY) {
+    throw new Error('NOTES_DIR must point to an isolated directory for live-backend tests.');
+  }
+  const fs = await fsPromise;
+  return (fs.default ?? fs).readdirSync(NOTES_DIRECTORY);
+}
+
 describeLiveBackend('Started Backend End-to-End Integration Test', () => {
   const client = new HttpApiClient({
     baseUrl: BACKEND_URL,
     eventSourceFactory: createRealHttpEventSource,
+  });
+
+  describeLiveBackend('Live UI approval journeys against the backend demo adapter', () => {
+    it('completes an approved note through the live UI and backend approval route without writing a file', async () => {
+      await assertBackendDemoMode();
+      const executionsBefore = await getBackendExecutionCount();
+      const approvalRequests: string[] = [];
+      const nativeFetch = globalThis.fetch.bind(globalThis);
+      const fetchImpl: typeof fetch = async (input, init) => {
+        const requestUrl =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (requestUrl.endsWith('/api/v1/approvals')) approvalRequests.push(requestUrl);
+        return nativeFetch(input, init);
+      };
+      const user = userEvent.setup();
+      const { unmount } = render(
+        React.createElement(App, { client: createLiveClient(fetchImpl), mode: 'live' }),
+      );
+
+      try {
+        await waitFor(() =>
+          expect(screen.getByLabelText('Application mode')).toHaveTextContent('LIVE'),
+        );
+        await submitSaveNoteRequest(user, 'Completion journey integration note.');
+        const dialog = await openApprovalReview(user);
+        await user.click(within(dialog).getByRole('button', { name: /Approve action/ }));
+
+        expect(
+          await screen.findByText(/Decision recorded · approved_and_executed/),
+        ).toBeInTheDocument();
+        expect(approvalRequests).toHaveLength(1);
+        expect(await getBackendExecutionCount()).toBe(executionsBefore + 1);
+        expect(await readNoteFiles()).toEqual([]);
+      } finally {
+        unmount();
+      }
+    }, 15_000);
+
+    it('rejects a note through the live backend approval route without dispatching or writing', async () => {
+      await assertBackendDemoMode();
+      const executionsBefore = await getBackendExecutionCount();
+      const approvalRequests: string[] = [];
+      const nativeFetch = globalThis.fetch.bind(globalThis);
+      const fetchImpl: typeof fetch = async (input, init) => {
+        const requestUrl =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (requestUrl.endsWith('/api/v1/approvals')) approvalRequests.push(requestUrl);
+        return nativeFetch(input, init);
+      };
+      const user = userEvent.setup();
+      const { unmount } = render(
+        React.createElement(App, { client: createLiveClient(fetchImpl), mode: 'live' }),
+      );
+
+      try {
+        await waitFor(() =>
+          expect(screen.getByLabelText('Application mode')).toHaveTextContent('LIVE'),
+        );
+        const approval = await submitSaveNoteRequest(user, 'Rejection journey integration note.');
+        const dialog = await openApprovalReview(user);
+        await user.click(within(dialog).getByRole('button', { name: /Reject action/ }));
+
+        expect(
+          await within(approval).findByText(/Rejected\. No action was taken\./),
+        ).toBeInTheDocument();
+        expect(approvalRequests).toHaveLength(1);
+        expect(await getBackendExecutionCount()).toBe(executionsBefore);
+        expect(await readNoteFiles()).toEqual([]);
+      } finally {
+        unmount();
+      }
+    }, 15_000);
+
+    it('recovers from a pre-dispatch approval timeout, with zero writes until retry', async () => {
+      await assertBackendDemoMode();
+      const executionsBefore = await getBackendExecutionCount();
+      const nativeFetch = globalThis.fetch.bind(globalThis);
+      let approvalAttempts = 0;
+      let backendApprovalRequests = 0;
+      const fetchImpl: typeof fetch = async (input, init) => {
+        const requestUrl =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (requestUrl.endsWith('/api/v1/approvals')) {
+          approvalAttempts += 1;
+          if (approvalAttempts === 1) {
+            return new Response(
+              JSON.stringify({ error: { code: 'GATEWAY_TIMEOUT', message: 'Timed out' } }),
+              { status: 504, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          backendApprovalRequests += 1;
+        }
+        return nativeFetch(input, init);
+      };
+      const user = userEvent.setup();
+      const { unmount } = render(
+        React.createElement(App, { client: createLiveClient(fetchImpl), mode: 'live' }),
+      );
+
+      try {
+        await waitFor(() =>
+          expect(screen.getByLabelText('Application mode')).toHaveTextContent('LIVE'),
+        );
+        await submitSaveNoteRequest(user, 'Timeout recovery integration note.');
+        const dialog = await openApprovalReview(user);
+        await user.click(within(dialog).getByRole('button', { name: /Approve action/ }));
+
+        const timeoutHeading = await screen.findByText('Decision request timed out');
+        expect(timeoutHeading).toBeInTheDocument();
+        const retryButton = screen.getByRole('button', { name: 'Retry' });
+        expect(retryButton).toBeEnabled();
+        expect(await getBackendExecutionCount()).toBe(executionsBefore);
+        expect(await readNoteFiles()).toEqual([]);
+
+        await user.click(retryButton);
+        expect(
+          await screen.findByText(/Decision recorded · approved_and_executed/),
+        ).toBeInTheDocument();
+        expect(approvalAttempts).toBe(2);
+        expect(backendApprovalRequests).toBe(1);
+        expect(await getBackendExecutionCount()).toBe(executionsBefore + 1);
+        expect(await readNoteFiles()).toEqual([]);
+      } finally {
+        unmount();
+      }
+    }, 15_000);
   });
 
   it('runs the full lifecycle against the started backend: health check, session create, resume, SSE event stream, workflow steps, approval decision, audio upload, failure cases, and stop', async () => {

@@ -21,6 +21,35 @@ the required Chromium browser is not installed, install it with:
 npx playwright install chromium
 ```
 
+## Run live-backend integration tests
+
+These tests keep the frontend client in live mode and connect to the backend's
+safe demo adapter. They need no provider credentials. In a backend terminal,
+from the backend repository root:
+
+```powershell
+$env:DEMO_MODE = 'true'
+$env:MOCK_MODE = 'true'
+$env:LLM_PROVIDER = 'mock'
+$env:STT_PROVIDER = 'mock'
+$env:NOTES_DIR = Join-Path $env:TEMP 'voice-copilot-integration-notes'
+New-Item -ItemType Directory -Force -Path $env:NOTES_DIR | Out-Null
+python run.py
+```
+
+In a frontend terminal, from this repository root, use the same empty
+`NOTES_DIR`:
+
+```powershell
+$env:VITE_API_BASE_URL = 'http://127.0.0.1:8000'
+$env:NOTES_DIR = Join-Path $env:TEMP 'voice-copilot-integration-notes'
+npm run test:integration
+```
+
+The tests verify completion, rejection, and timeout recovery through the live
+HTTP client, check backend execution counters, and assert that the isolated
+notes directory stays empty.
+
 ## Run the demo
 
 Follow the [demo walkthrough](docs/demo-walkthrough.md) to start the app and

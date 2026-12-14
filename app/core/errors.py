@@ -6,7 +6,7 @@ Also includes message and request_id for API Spec contract compatibility.
 """
 
 from typing import Any, Dict, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 SENSITIVE_KEYS = {
@@ -46,6 +46,21 @@ class ErrorBody(BaseModel):
 
 class ErrorEnvelope(BaseModel):
     """Top-level typed error response envelope."""
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "error": {
+                    "code": "INVALID_REQUEST",
+                    "message": "The request payload failed schema validation.",
+                    "message_safe_for_user": "The request contains invalid or missing fields. Please check input parameters.",
+                    "retryable": False,
+                    "correlation_id": "corr-abc123def456",
+                    "request_id": "req-112233445566",
+                    "details_redacted": {"field": "target_state"},
+                }
+            }
+        }
+    )
     error: ErrorBody
 
 
@@ -127,6 +142,17 @@ class BadRequestError(AppException):
         )
 
 
+class ConflictError(AppException):
+    def __init__(self, message_safe_for_user: str, details: Optional[Dict[str, Any]] = None):
+        super().__init__(
+            message_safe_for_user=message_safe_for_user,
+            code="STALE_APPROVAL_DECISION",
+            status_code=409,
+            retryable=False,
+            details=details,
+        )
+
+
 class PayloadTooLargeError(AppException):
     """Raised when incoming request payload exceeds configured byte limit."""
     def __init__(self, max_bytes: int, received_bytes: int):
@@ -166,4 +192,20 @@ class RateLimitExceededError(AppException):
                 "limit_per_minute": limit,
                 "retry_after_seconds": retry_after,
             },
+        )
+
+
+class UpstreamServiceError(AppException):
+    """Raised when a configured external provider cannot complete a request."""
+
+    def __init__(self, provider: str, status_code: Optional[int] = None):
+        details = {"provider": provider}
+        if status_code is not None:
+            details["upstream_status_code"] = status_code
+        super().__init__(
+            message_safe_for_user="The configured service could not complete the request. Please retry.",
+            code="UPSTREAM_SERVICE_UNAVAILABLE",
+            status_code=502,
+            retryable=True,
+            details=details,
         )

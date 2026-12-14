@@ -7,9 +7,15 @@ Provides a unified interface to the Audio Subsystem:
 """
 
 from typing import Dict, Any, Optional
+import struct
 import uuid
 
+from app.config import settings
+from app.core.errors import BadRequestError
 from app.core.logging import logger
+
+MAX_AUDIO_BYTES = 16_000 * 2 * 20
+VAD_RMS_THRESHOLD = 250
 
 
 class AudioGateway:
@@ -25,6 +31,16 @@ class AudioGateway:
     ) -> Dict[str, Any]:
         """Validates incoming audio format and payload limits."""
         byte_length = len(data) if data else 0
+        if data is not None and (not data or byte_length % 2 or byte_length > MAX_AUDIO_BYTES):
+            raise BadRequestError(
+                message_safe_for_user="Audio must be non-empty 16-bit PCM within the 20-second limit.",
+                details={"field": "audio_base64", "max_bytes": MAX_AUDIO_BYTES},
+            )
+        if sample_rate != self._sample_rate:
+            raise BadRequestError(
+                message_safe_for_user="Audio must use a 16 kHz sample rate.",
+                details={"field": "sample_rate", "expected": self._sample_rate},
+            )
         return {
             "valid": True,
             "sample_rate": sample_rate or self._sample_rate,
@@ -38,9 +54,34 @@ class AudioGateway:
         audio_bytes: Optional[bytes] = None,
         correlation_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Captures audio chunk or generates simulated audio input in mock mode."""
+        """Validates captured PCM and computes bounded duration/VAD metadata."""
         chunk_id = f"aud-{uuid.uuid4().hex[:8]}"
-        byte_len = len(audio_bytes) if audio_bytes else 3200  # 100ms of 16kHz 16-bit mono
+        if audio_bytes is None and settings.demo_mode:
+            byte_len = 3200
+            duration_ms = 100
+            vad_detected = True
+            source = "demo"
+        elif audio_bytes:
+            self.validate_audio_chunk(audio_bytes, self._sample_rate)
+            byte_len = len(audio_bytes)
+            duration_ms = round(byte_len / (self._sample_rate * self._channels * 2) * 1000)
+            samples = struct.iter_unpack("<h", audio_bytes)
+            square_sum = sum(sample[0] * sample[0] for sample in samples)
+            sample_count = byte_len // 2
+            rms = (square_sum / sample_count) ** 0.5
+            vad_detected = rms >= VAD_RMS_THRESHOLD
+            source = "microphone"
+        else:
+            return {
+                "chunk_id": chunk_id,
+                "session_id": session_id,
+                "sample_rate": self._sample_rate,
+                "channels": self._channels,
+                "duration_ms": 0,
+                "vad_detected": False,
+                "format": "pcm_16khz_mono",
+                "source": "text_input",
+            }
 
         logger.info(
             f"[AudioGateway] Processed audio buffer for session '{session_id}' "
@@ -52,9 +93,10 @@ class AudioGateway:
             "session_id": session_id,
             "sample_rate": self._sample_rate,
             "channels": self._channels,
-            "duration_ms": 1250,
-            "vad_detected": True,
+            "duration_ms": duration_ms,
+            "vad_detected": vad_detected,
             "format": "pcm_16khz_mono",
+            "source": source,
         }
 
     async def health_check(self) -> Dict[str, Any]:
@@ -64,7 +106,7 @@ class AudioGateway:
             "module": "audio",
             "ready": self._is_active,
             "sample_rate": self._sample_rate,
-            "vad_engine": "webrtc_vad_mock",
+            "vad_engine": "pcm_rms_threshold",
         }
 
 

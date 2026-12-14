@@ -43,4 +43,5 @@ Thumbs.db
 # Secrets & Environment variables
 .env
 .env.local
+/data/notes/
 *.log

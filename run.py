@@ -1,24 +1,25 @@
-"""One-Command Mock-Mode Launcher for Academia AI Voice Co-Pilot Backend."""
+"""One-command demo-mode launcher for the Academia AI Voice Co-Pilot backend."""
 
 import os
 import sys
 import uvicorn
 
-# Force mock mode by default
-os.environ.setdefault("MOCK_MODE", "true")
+# Keep a clean clone runnable without provider credentials.
+os.environ.setdefault("DEMO_MODE", "true")
 os.environ.setdefault("ENVIRONMENT", "development")
 
 
 def print_banner(host: str, port: int):
     banner = f"""
 ========================================================================
-    AI VOICE CO-PILOT - BACKEND & SESSIONS LAUNCHER (WEEK 1)
+    AI VOICE CO-PILOT - BACKEND & SESSIONS LAUNCHER (WEEK 4 RELEASE)
 ========================================================================
-  * Mode:             MOCK MODE (Active - No paid API keys needed)
+  * Mode:             DEMO MODE (Active - no provider credentials required)
   * Web Health Page:  http://{host}:{port}/
   * Swagger Docs:     http://{host}:{port}/docs
   * Health Endpoint:  http://{host}:{port}/health
   * Ready Endpoint:   http://{host}:{port}/ready
+  * Aggregated Probe: http://{host}:{port}/api/v1/health/aggregate
   * Sessions Route:   http://{host}:{port}/api/v1/sessions
 ========================================================================
     Press Ctrl+C to stop server.

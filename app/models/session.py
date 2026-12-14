@@ -1,9 +1,9 @@
-"""Session Models and State Machine Definitions."""
+"""Session Models and State Machine Definitions with OpenAPI Examples."""
 
 from enum import Enum
 from datetime import datetime
 from typing import Dict, Any, Optional, List, Set
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class SessionState(str, Enum):
@@ -37,6 +37,16 @@ TERMINAL_STATES: Set[SessionState] = {
 
 class SessionCreateRequest(BaseModel):
     """Payload to create a new session."""
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "user_id": "student-dev-01",
+                "metadata": {"source": "desktop-app", "workspace": "lecture-notes"},
+                "ttl_seconds": 3600,
+                "idempotency_key": "idem-create-001",
+            }
+        }
+    )
     user_id: Optional[str] = Field(default="demo-user", description="Optional user identifier")
     metadata: Dict[str, Any] = Field(default_factory=dict, description="Custom metadata for the session")
     ttl_seconds: Optional[int] = Field(default=None, description="Optional custom session TTL in seconds")
@@ -45,6 +55,15 @@ class SessionCreateRequest(BaseModel):
 
 class SessionTransitionRequest(BaseModel):
     """Payload to request a state transition."""
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "target_state": "active",
+                "reason": "User activated voice co-pilot",
+                "idempotency_key": "idem-trans-001",
+            }
+        }
+    )
     target_state: SessionState = Field(..., description="Target session state")
     reason: Optional[str] = Field(default=None, description="Reason for the state transition")
     idempotency_key: Optional[str] = Field(default=None, description="Client idempotency key")
@@ -52,12 +71,36 @@ class SessionTransitionRequest(BaseModel):
 
 class LifecycleCommandRequest(BaseModel):
     """Payload for lifecycle command endpoints (pause, resume, stop)."""
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "reason": "User clicked pause in UI",
+                "idempotency_key": "idem-cmd-001",
+            }
+        }
+    )
     reason: Optional[str] = Field(default=None, description="Reason for command execution")
     idempotency_key: Optional[str] = Field(default=None, description="Optional client idempotency key")
 
 
 class SessionResponse(BaseModel):
     """Session representation schema."""
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "session_id": "session-a1b2c3d4e5f6",
+                "state": "active",
+                "user_id": "student-dev-01",
+                "created_at": "2026-12-01T10:00:00Z",
+                "updated_at": "2026-12-01T10:00:05Z",
+                "expires_at": "2026-12-01T11:00:00Z",
+                "metadata": {"source": "desktop-app"},
+                "event_count": 2,
+                "is_terminal": False,
+                "command_idempotent": False,
+            }
+        }
+    )
     session_id: str
     state: SessionState
     user_id: Optional[str] = None
@@ -75,5 +118,26 @@ class SessionResponse(BaseModel):
 
 class SessionListResponse(BaseModel):
     """List of sessions response."""
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "sessions": [
+                    {
+                        "session_id": "session-a1b2c3d4e5f6",
+                        "state": "active",
+                        "user_id": "student-dev-01",
+                        "created_at": "2026-12-01T10:00:00Z",
+                        "updated_at": "2026-12-01T10:00:05Z",
+                        "expires_at": "2026-12-01T11:00:00Z",
+                        "metadata": {"source": "desktop-app"},
+                        "event_count": 2,
+                        "is_terminal": False,
+                        "command_idempotent": False,
+                    }
+                ],
+                "total": 1,
+            }
+        }
+    )
     sessions: List[SessionResponse]
     total: int

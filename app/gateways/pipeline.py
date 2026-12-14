@@ -48,18 +48,21 @@ class PipelineOrchestrator:
             audio_bytes=audio_bytes,
             correlation_id=correlation_id,
         )
-        steps_log.append({"module": "audio", "status": "completed", "output": audio_res})
-        await session_repository.add_event(
-            session_id=session_id,
-            event_type="audio_processed",
-            payload=audio_res,
-        )
+        audio_status = "skipped" if audio_res.get("source") == "text_input" else "completed"
+        steps_log.append({"module": "audio", "status": audio_status, "output": audio_res})
+        if audio_status == "completed":
+            await session_repository.add_event(
+                session_id=session_id,
+                event_type="audio_processed",
+                payload=audio_res,
+            )
 
         # 2. Transcription Subsystem Gateway
         stt_res = await transcription_gateway.transcribe(
             session_id=session_id,
             audio_chunk=audio_res,
             text_override=input_text,
+            audio_bytes=audio_bytes,
             correlation_id=correlation_id,
         )
         transcript = stt_res["transcript"]

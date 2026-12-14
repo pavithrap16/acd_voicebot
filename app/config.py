@@ -1,5 +1,6 @@
 """Application Configuration with Startup Validation and Safe Mock Defaults."""
 
+from pathlib import Path
 from typing import List, Optional
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -22,14 +23,29 @@ class Settings(BaseSettings):
     APP_NAME: str = "Academia AI Voice Co-Pilot Backend"
     APP_VERSION: str = "1.0.0"
     ENVIRONMENT: str = Field(default="development", description="Runtime environment")
-    MOCK_MODE: bool = Field(
+    DEMO_MODE: bool = Field(
         default=True,
-        description="Safe default: runs without paid third-party API keys or credentials"
+        description="Safe default: use deterministic demo adapters unless live providers are configured",
+    )
+    MOCK_MODE: Optional[bool] = Field(
+        default=None,
+        description="Deprecated compatibility setting; when set, overrides DEMO_MODE",
     )
     AI_API_KEY: Optional[str] = Field(
         default=None,
-        description="Optional API key for live external AI services when MOCK_MODE is disabled"
+        description="Legacy provider key; prefer the provider-specific credential variables",
     )
+    GEMINI_API_KEY: Optional[str] = None
+    OPENAI_API_KEY: Optional[str] = None
+    GROQ_API_KEY: Optional[str] = None
+    OPENROUTER_API_KEY: Optional[str] = None
+    LLM_PROVIDER: str = "mock"
+    LLM_MODEL: Optional[str] = None
+    LLM_BASE_URL: Optional[str] = None
+    STT_PROVIDER: str = "mock"
+    STT_MODEL: str = "whisper-1"
+    NOTES_DIR: Path = Field(default_factory=lambda: Path(__file__).resolve().parents[1] / "data" / "notes")
+    WORKSPACE_ROOT: Path = Field(default_factory=lambda: Path(__file__).resolve().parents[1])
     DEBUG: bool = False
     HOST: str = "0.0.0.0"
     PORT: int = Field(default=8000, description="Server port")
@@ -63,6 +79,34 @@ class Settings(BaseSettings):
 
     # CORS
     ALLOWED_ORIGINS: List[str] = ["*"]
+
+    @property
+    def demo_mode(self) -> bool:
+        return self.MOCK_MODE if self.MOCK_MODE is not None else self.DEMO_MODE
+
+    @property
+    def openai_compatible_api_key(self) -> Optional[str]:
+        return self.OPENAI_API_KEY or self.GROQ_API_KEY or self.OPENROUTER_API_KEY or self.AI_API_KEY
+
+    @property
+    def gemini_api_key(self) -> Optional[str]:
+        return self.GEMINI_API_KEY or self.AI_API_KEY
+
+    @field_validator("LLM_PROVIDER")
+    @classmethod
+    def validate_llm_provider(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"mock", "gemini", "openai_compatible"}:
+            raise ValueError("LLM_PROVIDER must be mock, gemini, or openai_compatible")
+        return normalized
+
+    @field_validator("STT_PROVIDER")
+    @classmethod
+    def validate_stt_provider(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"mock", "openai_whisper"}:
+            raise ValueError("STT_PROVIDER must be mock or openai_whisper")
+        return normalized
 
     @field_validator("RATE_LIMIT_PER_MINUTE")
     @classmethod
@@ -123,11 +167,40 @@ def validate_startup_config(app_settings: Settings) -> None:
     Acceptance Criterion:
     'Invalid configuration fails at startup with a clear message; mock mode is the safe default'
     """
-    if not app_settings.MOCK_MODE:
-        if not app_settings.AI_API_KEY or not app_settings.AI_API_KEY.strip():
+    if not app_settings.demo_mode:
+        if (
+            app_settings.MOCK_MODE is False
+            and not app_settings.AI_API_KEY
+            and not app_settings.gemini_api_key
+            and not app_settings.openai_compatible_api_key
+        ):
             raise ConfigurationError(
                 "Startup Configuration Invalid: MOCK_MODE is disabled, but no AI_API_KEY was provided. "
-                "Set MOCK_MODE=true for safe mock execution, or configure a valid AI_API_KEY."
+                "Set DEMO_MODE=true for safe demo execution, or configure a provider credential."
+            )
+        if app_settings.LLM_PROVIDER == "mock":
+            raise ConfigurationError(
+                "Startup Configuration Invalid: DEMO_MODE is disabled, but LLM_PROVIDER is set to mock. "
+                "Configure LLM_PROVIDER and its provider credential, or enable DEMO_MODE."
+            )
+        if app_settings.LLM_PROVIDER == "gemini" and not app_settings.gemini_api_key:
+            raise ConfigurationError(
+                "Startup Configuration Invalid: GEMINI_API_KEY is required for LLM_PROVIDER=gemini."
+            )
+        if (
+            app_settings.LLM_PROVIDER == "openai_compatible"
+            and not app_settings.openai_compatible_api_key
+        ):
+            raise ConfigurationError(
+                "Startup Configuration Invalid: an OpenAI-compatible provider API key is required."
+            )
+        if app_settings.STT_PROVIDER != "openai_whisper":
+            raise ConfigurationError(
+                "Startup Configuration Invalid: STT_PROVIDER=openai_whisper is required when DEMO_MODE is disabled."
+            )
+        if not app_settings.OPENAI_API_KEY and not app_settings.AI_API_KEY:
+            raise ConfigurationError(
+                "Startup Configuration Invalid: OPENAI_API_KEY is required for STT_PROVIDER=openai_whisper."
             )
 
     if app_settings.SESSION_TTL_SECONDS < 5:

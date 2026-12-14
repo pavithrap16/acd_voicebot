@@ -461,6 +461,20 @@ class InMemorySessionRepository:
         self._subscribers[session_id].append(queue)
         return queue
 
+    async def subscribe_and_snapshot(
+        self, session_id: str, start_seq: int = 1
+    ) -> Tuple[List[MockEventResponse], asyncio.Queue]:
+        """Atomically snapshots events >= start_seq and registers a subscriber queue under lock."""
+        async with self._lock:
+            record = self._sessions.get(session_id)
+            if not record:
+                raise SessionNotFoundError(session_id=session_id)
+
+            past_events = [e for e in record.events if e.seq >= start_seq]
+            past_events.sort(key=lambda e: e.seq)
+            queue = self.subscribe_events(session_id)
+            return past_events, queue
+
     def unsubscribe_events(self, session_id: str, queue: asyncio.Queue):
         """Removes a listener queue upon client disconnection."""
         if session_id in self._subscribers:

@@ -35,7 +35,7 @@ async def lifespan(app: FastAPI):
     validate_startup_config(settings)
     logger.info(
         f"Starting {settings.APP_NAME} v{settings.APP_VERSION} "
-        f"[Environment: {settings.ENVIRONMENT}, MockMode: {settings.MOCK_MODE}, "
+        f"[Environment: {settings.ENVIRONMENT}, DemoMode: {settings.demo_mode}, "
         f"MaxPayload: {settings.MAX_PAYLOAD_SIZE_BYTES}B]"
     )
     yield
@@ -47,7 +47,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.APP_NAME,
         version=settings.APP_VERSION,
-        description="Foundation backend for Academia AI Voice Co-Pilot (Week 2)",
+        description="Release backend hub for Academia AI Voice Co-Pilot (W5 Weeks 1-4)",
         docs_url="/docs",
         redoc_url="/redoc",
         openapi_url="/openapi.json",

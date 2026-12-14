@@ -103,7 +103,12 @@ def test_pipeline_approval_gate_on_risk_level_c(client: TestClient):
     # Human approves action
     approval_res = client.post(
         "/api/v1/approvals",
-        json={"action_id": action_id, "approved": True, "reason": "Approved by user"},
+        json={
+            "session_id": session_id,
+            "action_id": action_id,
+            "approved": True,
+            "reason": "Approved by user",
+        },
     )
     assert approval_res.status_code == 200
     approval_data = approval_res.json()

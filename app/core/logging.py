@@ -11,36 +11,59 @@ from typing import Optional
 request_id_ctx: ContextVar[Optional[str]] = ContextVar("request_id_ctx", default=None)
 correlation_id_ctx: ContextVar[Optional[str]] = ContextVar("correlation_id_ctx", default=None)
 
-# Regular expressions to mask sensitive credentials in log messages
+# Regular expressions to mask sensitive credentials and user payloads in log messages
 SENSITIVE_PATTERNS = [
-    re.compile(r"(?i)(password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|bearer)\s*[:=]\s*['\"]?([^\s,'\"}]+)['\"]?"),
+    # Key=value or Key: value credentials and sensitive user payload fields
+    re.compile(
+        r"(?i)(password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|local[_-]?auth[_-]?token|"
+        r"bearer|audio[_-]?base64|audio[_-]?bytes|audio[_-]?data|transcript|screen|ocr[_-]?text|image[_-]?base64)"
+        r"\s*[:=]\s*['\"]?([^'\"\r\n,}]+)['\"]?"
+    ),
+    # Authorization headers
     re.compile(r"(?i)(authorization:\s*bearer\s+)([a-zA-Z0-9_\-\.]+)", re.IGNORECASE),
+    # Common API key / JWT token formats if accidentally embedded directly in text
+    re.compile(r"\b(sk-[a-zA-Z0-9_\-]{8,})\b"),
+    re.compile(r"\b(eyJ[a-zA-Z0-9_\-]+\.[a-zA-Z0-9_\-]+\.[a-zA-Z0-9_\-]+)\b"),
 ]
 
 
 def sanitize_log_message(message: str) -> str:
-    """Masks sensitive credentials (tokens, passwords, keys) from log text."""
+    """Masks sensitive credentials (tokens, passwords, keys) and payloads from log text."""
     if not isinstance(message, str):
-        return str(message)
+        message = str(message)
     sanitized = message
-    for pattern in SENSITIVE_PATTERNS:
-        sanitized = pattern.sub(r"\1: [REDACTED]", sanitized)
+    for idx, pattern in enumerate(SENSITIVE_PATTERNS):
+        if idx < 2:
+            sanitized = pattern.sub(r"\1: [REDACTED]", sanitized)
+        else:
+            sanitized = pattern.sub("[REDACTED]", sanitized)
     return sanitized
 
 
 class CorrelationLogFilter(logging.Filter):
-    """Injects correlation_id and request_id into every log record and sanitizes message."""
+    """Injects correlation_id and request_id into every log record and sanitizes message/args."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         record.request_id = request_id_ctx.get() or "-"
         record.correlation_id = correlation_id_ctx.get() or "-"
         if isinstance(record.msg, str):
             record.msg = sanitize_log_message(record.msg)
+        if record.args:
+            if isinstance(record.args, dict):
+                record.args = {
+                    k: sanitize_log_message(str(v)) if isinstance(v, str) else v
+                    for k, v in record.args.items()
+                }
+            elif isinstance(record.args, tuple):
+                record.args = tuple(
+                    sanitize_log_message(arg) if isinstance(arg, str) else arg
+                    for arg in record.args
+                )
         return True
 
 
 class StructuredJsonFormatter(logging.Formatter):
-    """Outputs log events as structured JSON documents."""
+    """Outputs log events as structured JSON documents with sanitization."""
 
     def format(self, record: logging.LogRecord) -> str:
         log_obj = {
@@ -49,10 +72,10 @@ class StructuredJsonFormatter(logging.Formatter):
             "logger": record.name,
             "request_id": getattr(record, "request_id", "-"),
             "correlation_id": getattr(record, "correlation_id", "-"),
-            "message": record.getMessage(),
+            "message": sanitize_log_message(record.getMessage()),
         }
         if record.exc_info:
-            log_obj["exception"] = self.formatException(record.exc_info)
+            log_obj["exception"] = sanitize_log_message(self.formatException(record.exc_info))
         return json.dumps(log_obj)
 
 

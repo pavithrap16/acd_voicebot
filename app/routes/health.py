@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Query, Response, status
 from app.config import settings
+from app.core.errors import ErrorEnvelope
 from app.models.health import HealthResponse, ReadinessResponse
 from app.repositories.session_repo import session_repository
 from app.gateways import (
@@ -14,12 +15,72 @@ from app.core.security import rate_limiter
 
 router = APIRouter(tags=["Health & Probes"])
 
+HEALTH_RESPONSES = {
+    200: {
+        "description": "Service is alive and healthy",
+        "content": {
+            "application/json": {
+                "example": {
+                    "status": "ok",
+                    "service": "voice-copilot-backend",
+                    "version": "1.0.0",
+                    "environment": "development",
+                    "mock_mode": True,
+                    "timestamp": "2026-12-01T10:00:00Z",
+                }
+            }
+        },
+    }
+}
+
+READINESS_RESPONSES = {
+    200: {
+        "description": "Service and all module gateways are ready",
+        "content": {
+            "application/json": {
+                "example": {
+                    "ready": True,
+                    "status": "ready",
+                    "checks": {
+                        "session_repository": "ok",
+                        "mock_engine": "active",
+                        "audio_gateway": {"status": "healthy", "module": "audio", "ready": True},
+                        "transcription_gateway": {"status": "healthy", "module": "transcription", "ready": True},
+                        "reasoning_gateway": {"status": "healthy", "module": "reasoning", "ready": True},
+                        "workflow_gateway": {"status": "healthy", "module": "workflow", "ready": True},
+                        "configuration": "valid",
+                    },
+                    "timestamp": "2026-12-01T10:00:00Z",
+                }
+            }
+        },
+    },
+    503: {
+        "description": "Service or a dependent module is not ready",
+        "model": ReadinessResponse,
+        "content": {
+            "application/json": {
+                "example": {
+                    "ready": False,
+                    "status": "unready",
+                    "checks": {
+                        "session_repository": "simulated_failure",
+                        "mock_engine": "unavailable",
+                    },
+                    "timestamp": "2026-12-01T10:00:00Z",
+                }
+            }
+        },
+    },
+}
+
 
 @router.get(
     "/health",
     response_model=HealthResponse,
     summary="Liveness Health Check",
     description="Indicates whether the application process is alive and responding.",
+    responses=HEALTH_RESPONSES,
 )
 @router.get(
     "/api/v1/health",
@@ -32,7 +93,7 @@ async def health_check() -> HealthResponse:
         service="voice-copilot-backend",
         version=settings.APP_VERSION,
         environment=settings.ENVIRONMENT,
-        mock_mode=settings.MOCK_MODE,
+        mock_mode=settings.demo_mode,
     )
 
 
@@ -41,6 +102,7 @@ async def health_check() -> HealthResponse:
     response_model=ReadinessResponse,
     summary="Readiness Probe with Aggregated Subsystem Checks",
     description="Indicates whether the service, in-memory repository, and all 4 module gateways are ready.",
+    responses=READINESS_RESPONSES,
 )
 @router.get(
     "/api/v1/ready",
@@ -52,6 +114,7 @@ async def health_check() -> HealthResponse:
     response_model=ReadinessResponse,
     summary="Aggregated Module Health",
     description="Aggregates the health status of audio, transcription, reasoning, and workflow gateways.",
+    responses=READINESS_RESPONSES,
 )
 async def readiness_check(
     response: Response,
@@ -116,7 +179,7 @@ async def readiness_check(
         status="ready",
         checks={
             "session_repository": "ok",
-            "mock_engine": "active" if settings.MOCK_MODE else "disabled",
+            "mock_engine": "active" if settings.demo_mode else "disabled",
             "audio_gateway": audio_status,
             "transcription_gateway": transcription_status,
             "reasoning_gateway": reasoning_status,

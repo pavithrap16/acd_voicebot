@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI Voice Co-Pilot | Backend & Sessions Console (Week 3)</title>
+    <title>AI Voice Co-Pilot | Backend & Sessions Console (Week 4 Release)</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <style>
         :root {
@@ -242,8 +242,8 @@
     <div class="container">
         <header>
             <div class="title-group">
-                <h1>AI Voice Co-Pilot Backend (Week 3)</h1>
-                <p>W5 Week 3: Module Gateways, Event Replay, Local Auth Boundary & Rate Limiting</p>
+                <h1>AI Voice Co-Pilot Backend (Week 4 Release)</h1>
+                <p>W5 Release Candidate: Concurrency-Safe Sessions, Event Replay, Log Hygiene, OpenAPI Examples &amp; Security</p>
             </div>
             <div class="badge-bar">
                 <div class="badge badge-green">
@@ -328,6 +328,7 @@
                     <button class="btn btn-outline" onclick="executeCommand('pause')">Pause</button>
                     <button class="btn btn-danger" onclick="executeCommand('stop')">Stop</button>
                     <button class="btn btn-outline" onclick="simulateExternalReject()">Test Auth 403</button>
+                    <button class="btn btn-outline" onclick="testMalformedRequest()">Test Malformed 422</button>
                 </div>
             </div>
         </div>
@@ -542,6 +543,20 @@
                 logOutput("LOCAL AUTH REJECTION TEST (Expect 403 Typed Envelope):", data);
             } catch (err) {
                 logOutput("ERROR testing local auth", err.toString());
+            }
+        }
+
+        async function testMalformedRequest() {
+            try {
+                const res = await fetch("/api/v1/sessions", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: "{ malformed_json: invalid "
+                });
+                const data = await res.json();
+                logOutput("MALFORMED REQUEST TEST (Expect 422 Typed Envelope, No Stack Trace):", data);
+            } catch (err) {
+                logOutput("ERROR testing malformed request", err.toString());
             }
         }
 

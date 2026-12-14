@@ -1,0 +1,58 @@
+name: Backend CI (W5)
+
+on:
+  push:
+    branches: [ main, RADHIKA-BACKEND ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test-and-verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Automated Test Suite (Weeks 1-4)
+        run: |
+          python -m pytest
+
+      - name: Verify Startup Health & Readiness Probes
+        run: |
+          python -c "
+          import subprocess, time, urllib.request, json, sys
+          proc = subprocess.Popen([sys.executable, 'run.py'])
+          try:
+              for _ in range(20):
+                  try:
+                      with urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2) as r:
+                          assert r.status == 200
+                          body = json.loads(r.read().decode())
+                          assert body['status'] == 'ok'
+                          break
+                  except Exception:
+                      time.sleep(0.5)
+              else:
+                  raise RuntimeError('Server did not become healthy in time')
+              with urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2) as r:
+                  assert r.status == 200
+                  assert json.loads(r.read().decode())['ready'] is True
+              with urllib.request.urlopen('http://127.0.0.1:8000/openapi.json', timeout=2) as r:
+                  assert r.status == 200
+                  assert len(json.loads(r.read().decode())['paths']) > 0
+              print('CI health, readiness, and OpenAPI verification passed!')
+          finally:
+              proc.terminate()
+              proc.wait(timeout=5)
+          "

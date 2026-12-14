@@ -1867,6 +1867,12 @@ h1 {
   box-shadow: 0 0 0 6px #5147b8;
 }
 
+.context-switch input:focus-visible + .context-switch-track {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px #5147b8;
+}
+
 .context-switch-state {
   min-width: 14px;
 }

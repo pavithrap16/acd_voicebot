@@ -2,10 +2,12 @@
 node_modules/
 dist/
 coverage/
+.vite/
 
 # Environment and sensitive keys
 .env
 .env.*
+!.env.example
 *.secret
 *.pem
 *.key
@@ -24,6 +26,12 @@ coverage/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Test & Playwright outputs
+test-results/
+playwright-report/
+test-evidence/
+*.local
 
 # Local push scripts
 push_to_team_repo.bat

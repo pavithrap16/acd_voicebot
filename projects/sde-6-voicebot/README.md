@@ -259,7 +259,22 @@ projects/sde-6-voicebot/
 
 ---
 
-## 4. How to Run & Verify
+## 4. Workstream W3: Context & Reasoning Layer (Python)
+
+This subsystem provides typed schemas, privacy-preserving synthetic frame generation, versioned prompt management, deterministic mock reasoning, and strict validation.
+
+### Typed Schema Specifications (W3)
+
+Defined once inside `projects/sde-6-voicebot/contracts/` in accordance with Section 8 Engineering Standards:
+
+- **ScreenContext (`contracts/context.py`)**: `context_id`, `session_id`, `timestamp`, `capture_enabled` (Default: False), `capture_allowed_by_user` (Default: False), `window_title`, `application_name`, `screen_width` (default 1920), `screen_height` (default 1080), `ocr_text`, `bounding_boxes`, `is_synthetic` (Must be True).
+- **ContextItem (`contracts/context.py`)**: `item_id`, `item_type`, `content`, `source`, `confidence`, `created_at`, `ttl_seconds`, `is_synthetic` (Must be True).
+- **SourceReference (`contracts/context.py`)**: `source_id`, `source_type`, `uri`, `title`, `snippet`, `timestamp`.
+- **ReasoningRequest & ReasoningResult (`contracts/reasoning.py`)**: Request/Result envelopes with `mock_mode=True` and `is_mock=True`.
+
+---
+
+## 5. How to Run & Verify
 
 ### Workstream W2 (Speech-to-Text - TypeScript):
 
@@ -273,7 +288,7 @@ npm install
 npm run typecheck
 
 # Run Vitest test suite (70/70 tests pass)
-npm run test
+npx vitest run
 
 # Run Latency Benchmark
 npm run benchmark
@@ -303,7 +318,7 @@ python -m unittest discover -s projects/sde-6-voicebot/tests -v
 
 ---
 
-## 5. Daily Progress Reports
+## 6. Daily Progress Reports
 
 ### Workstream W2 (Speech-to-Text — Pavithra P)
 - **Week 1 (Days 1–7: Schemas & Mock Transcriber)**:
@@ -330,7 +345,7 @@ python -m unittest discover -s projects/sde-6-voicebot/tests -v
   - Day 27: Created `RedactedLogger` ensuring transcript text, raw audio payloads, and API keys never leak into log entries.
   - Day 28: Authored `docs/PROVIDER_SETUP.md` detailing Mock Mode and live cloud provider configuration via environment variables.
   - Day 29: Authored `docs/KNOWN_LIMITATIONS.md` and added regression fixtures covering edge cases in CI.
-  - Day 30: Built `src/demo/week4-final-demo.ts`, verified all 70 unit and integration tests, and completed release gate deliverables.
+  - Day 30: Built `src/demo/week4-final-demo.ts`, verified all 70 unit and integration tests, added root GitHub Actions CI workflow (`.github/workflows/w2-stt-ci.yml`) running `npx vitest run` on every push/PR, and completed release gate deliverables.
 
 ### Workstream W3 (Context & Reasoning — Prathibhashree K)
 - **Week 1 (Days 1–7)**:

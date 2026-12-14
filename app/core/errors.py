@@ -198,14 +198,67 @@ class RateLimitExceededError(AppException):
 class UpstreamServiceError(AppException):
     """Raised when a configured external provider cannot complete a request."""
 
-    def __init__(self, provider: str, status_code: Optional[int] = None):
+    def __init__(
+        self,
+        provider: str,
+        status_code: Optional[int] = None,
+        failure_kind: Optional[str] = None,
+    ):
         details = {"provider": provider}
         if status_code is not None:
             details["upstream_status_code"] = status_code
+        if failure_kind is not None:
+            details["failure_kind"] = failure_kind
+
+        if failure_kind == "missing_credentials":
+            credential_names = {
+                "gemini": "GEMINI_API_KEY (or legacy AI_API_KEY)",
+                "openai_compatible": (
+                    "OPENAI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY "
+                    "(or legacy AI_API_KEY)"
+                ),
+                "openai_whisper": "OPENAI_API_KEY (or legacy AI_API_KEY)",
+            }
+            safe_message = (
+                "No credential is configured for the selected provider. Set "
+                f"{credential_names.get(provider, 'the provider API key')}, or use mock mode."
+            )
+            application_status = 503
+            retryable = False
+        elif status_code == 401:
+            safe_message = (
+                "The configured provider rejected its credentials. Check the API key and "
+                "account permissions."
+            )
+            application_status = 502
+            retryable = False
+        elif status_code == 429:
+            safe_message = (
+                "The configured provider is rate-limited or quota-limited. Check the account "
+                "quota and retry later."
+            )
+            application_status = 502
+            retryable = True
+        elif failure_kind == "timeout":
+            safe_message = "The configured provider timed out. Please retry."
+            application_status = 502
+            retryable = True
+        elif failure_kind == "malformed_response":
+            safe_message = (
+                "The configured provider returned an unsupported response. Check the selected "
+                "model and provider settings."
+            )
+            application_status = 502
+            retryable = False
+        else:
+            safe_message = "The configured service could not complete the request. Please retry."
+            application_status = 502
+            retryable = True
+
         super().__init__(
-            message_safe_for_user="The configured service could not complete the request. Please retry.",
+            message_safe_for_user=safe_message,
             code="UPSTREAM_SERVICE_UNAVAILABLE",
-            status_code=502,
-            retryable=True,
+            status_code=application_status,
+            retryable=retryable,
             details=details,
         )

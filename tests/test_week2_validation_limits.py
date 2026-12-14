@@ -57,12 +57,12 @@ def test_startup_config_validation_success():
 
 
 def test_startup_config_validation_failure_on_missing_api_key():
-    """When MOCK_MODE is False and AI_API_KEY is missing, startup fails with clear message."""
+    """When MOCK_MODE is False and all provider credentials are missing, startup fails clearly."""
     cfg = Settings(MOCK_MODE=False, AI_API_KEY=None)
     with pytest.raises(ConfigurationError) as exc_info:
         validate_startup_config(cfg)
     assert "Startup Configuration Invalid" in str(exc_info.value)
-    assert "MOCK_MODE is disabled, but no AI_API_KEY was provided" in str(exc_info.value)
+    assert "MOCK_MODE is disabled, but no provider API credential was provided" in str(exc_info.value)
 
 
 def test_startup_config_validation_invalid_port():

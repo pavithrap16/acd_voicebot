@@ -96,7 +96,10 @@ class TranscriptionGateway:
             )
         api_key = settings.OPENAI_API_KEY or settings.AI_API_KEY
         if not api_key or not api_key.strip():
-            raise UpstreamServiceError("openai_whisper")
+            raise UpstreamServiceError(
+                "openai_whisper",
+                failure_kind="missing_credentials",
+            )
 
         wav_buffer = io.BytesIO()
         with wave.open(wav_buffer, "wb") as wav_file:
@@ -123,6 +126,12 @@ class TranscriptionGateway:
                 f"(status={exc.response.status_code})"
             )
             raise UpstreamServiceError("openai_whisper", exc.response.status_code) from None
+        except httpx.TimeoutException:
+            logger.warning("[TranscriptionGateway] Whisper request timed out")
+            raise UpstreamServiceError(
+                "openai_whisper",
+                failure_kind="timeout",
+            ) from None
         except httpx.RequestError as exc:
             logger.warning(
                 "[TranscriptionGateway] Whisper request failed "
@@ -133,10 +142,18 @@ class TranscriptionGateway:
         try:
             data = response.json()
         except ValueError:
-            raise UpstreamServiceError("openai_whisper", response.status_code) from None
+            raise UpstreamServiceError(
+                "openai_whisper",
+                response.status_code,
+                failure_kind="malformed_response",
+            ) from None
         transcript = data.get("text") if isinstance(data, dict) else None
         if not isinstance(transcript, str) or not transcript.strip():
-            raise UpstreamServiceError("openai_whisper", response.status_code)
+            raise UpstreamServiceError(
+                "openai_whisper",
+                response.status_code,
+                failure_kind="malformed_response",
+            )
         return transcript.strip()
 
     async def health_check(self) -> Dict[str, Any]:

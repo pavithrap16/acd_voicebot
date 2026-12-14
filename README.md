@@ -2,7 +2,7 @@
 
 > **Core Backend Hub & Release-Hardened Session Service**: Audio, Transcription, Reasoning & Workflow Gateways, Human Approval Gate (Risk Levels C/D), Concurrency-Safe Monotonic Event History & Reconnect Replay, Log Privacy Hygiene, Local Authorization Boundary, Sliding-Window Rate Limiting, OpenAPI Examples & Operational Runbook.
 
-[![Tests](https://img.shields.io/badge/tests-77%20passed-brightgreen.svg)](#running-automated-tests)
+[![Tests](https://img.shields.io/badge/tests-automated-brightgreen.svg)](#running-automated-tests)
 [![Demo Mode](https://img.shields.io/badge/demo%20mode-safe%20default-blue.svg)](#quick-start--clean-clone-setup)
 [![Streaming](https://img.shields.io/badge/streaming-SSE%20%2F%20reconnect-purple.svg)](#event-history--ordered-replay)
 [![Security](https://img.shields.io/badge/security-local%20boundary%20%2B%20rate%20limit-orange.svg)](#local-authorization-boundary--rate-limiting)
@@ -84,7 +84,7 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-# 3. Run all 77 automated tests (with built-in 15s per-test timeout guard)
+# 3. Run the automated tests (with built-in 15s per-test timeout guard)
 python -m pytest
 
 # 4. Launch the backend server in safe Demo Mode
@@ -106,7 +106,8 @@ powershell -ExecutionPolicy Bypass -File scripts/verify_clean_clone.ps1
 
 The backend API runs normally in Demo Mode by default. Demo adapters return
 clearly labeled simulated results and never write notes. To use live adapters,
-copy `.env.example` to `.env`, set `DEMO_MODE=false`, then configure:
+copy `.env.example` to `.env`, remove any deprecated `MOCK_MODE` override, set
+`DEMO_MODE=false`, then configure:
 
 - `LLM_PROVIDER=gemini` with `GEMINI_API_KEY`, or
   `LLM_PROVIDER=openai_compatible` with a provider key and optional
@@ -114,6 +115,11 @@ copy `.env.example` to `.env`, set `DEMO_MODE=false`, then configure:
 - `STT_PROVIDER=openai_whisper` with `OPENAI_API_KEY`.
 - `NOTES_DIR` for approved note output and `WORKSPACE_ROOT` for bounded,
   read-only text search.
+
+All credential values in `.env.example` are blank. See
+[Provider setup](docs/provider-setup.md) for provider-specific variables,
+mocked-response tests, and limitations; real provider credentials were not
+used to verify the integration.
 
 The `save_note` tool requires an explicit approval decision, accepts text
 content only (maximum 10 KB), uses a generated `.md` filename, and creates files
@@ -175,7 +181,7 @@ Demo Mode. Session and approval state remain in memory and are lost on restart.
 
 ## 5. Running Automated Tests
 
-Run all **77 automated unit, integration, concurrency, log-hygiene, and OpenAPI tests**:
+Run all automated unit, integration, concurrency, log-hygiene, provider-path, and OpenAPI tests:
 ```bash
 python -m pytest
 ```
@@ -183,6 +189,7 @@ python -m pytest
 Every test is guarded by a strict **15-second timeout** in `tests/conftest.py` so nothing can hang.
 
 Test suite breakdown:
+- `tests/test_provider_backed_paths.py`: Mocked Gemini, OpenAI-compatible, and Whisper requests; safe defaults, missing keys, provider failures, malformed responses, and secret non-disclosure.
 - `tests/test_week4_release_readiness.py`: Concurrent parallel sessions isolation, atomic SSE snapshot/subscribe, malformed requests & 500 stack-trace prevention, disconnect/reconnect replay, log privacy hygiene, OpenAPI request/response example verification.
 - `tests/test_week3_gateways_and_security.py`: End-to-end 4-gateway pipeline, Level C approval & rejection zero-execution safety, monotonic sequence replay, SSE `Last-Event-ID`, local auth 403, rate limit 429, aggregated health.
 - `tests/test_week2_lifecycle.py`, `tests/test_week2_streaming.py`, `tests/test_week2_validation_limits.py`: Idempotency, SSE order, 1MB payload limits, startup config validation, structured logging.

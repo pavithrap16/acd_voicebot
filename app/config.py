@@ -175,8 +175,9 @@ def validate_startup_config(app_settings: Settings) -> None:
             and not app_settings.openai_compatible_api_key
         ):
             raise ConfigurationError(
-                "Startup Configuration Invalid: MOCK_MODE is disabled, but no AI_API_KEY was provided. "
-                "Set DEMO_MODE=true for safe demo execution, or configure a provider credential."
+                "Startup Configuration Invalid: MOCK_MODE is disabled, but no provider API credential "
+                "was provided. Set DEMO_MODE=true for safe demo execution, or configure the selected "
+                "provider credential."
             )
         if app_settings.LLM_PROVIDER == "mock":
             raise ConfigurationError(
@@ -185,14 +186,16 @@ def validate_startup_config(app_settings: Settings) -> None:
             )
         if app_settings.LLM_PROVIDER == "gemini" and not app_settings.gemini_api_key:
             raise ConfigurationError(
-                "Startup Configuration Invalid: GEMINI_API_KEY is required for LLM_PROVIDER=gemini."
+                "Startup Configuration Invalid: GEMINI_API_KEY is required (or legacy AI_API_KEY) "
+                "for LLM_PROVIDER=gemini."
             )
         if (
             app_settings.LLM_PROVIDER == "openai_compatible"
             and not app_settings.openai_compatible_api_key
         ):
             raise ConfigurationError(
-                "Startup Configuration Invalid: an OpenAI-compatible provider API key is required."
+                "Startup Configuration Invalid: set OPENAI_API_KEY, GROQ_API_KEY, or "
+                "OPENROUTER_API_KEY (or legacy AI_API_KEY) for LLM_PROVIDER=openai_compatible."
             )
         if app_settings.STT_PROVIDER != "openai_whisper":
             raise ConfigurationError(
@@ -200,7 +203,8 @@ def validate_startup_config(app_settings: Settings) -> None:
             )
         if not app_settings.OPENAI_API_KEY and not app_settings.AI_API_KEY:
             raise ConfigurationError(
-                "Startup Configuration Invalid: OPENAI_API_KEY is required for STT_PROVIDER=openai_whisper."
+                "Startup Configuration Invalid: OPENAI_API_KEY is required (or legacy AI_API_KEY) "
+                "for STT_PROVIDER=openai_whisper."
             )
 
     if app_settings.SESSION_TTL_SECONDS < 5:

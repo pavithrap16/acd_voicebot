@@ -457,7 +457,10 @@ class ReasoningGateway:
         else:
             key = settings.openai_compatible_api_key
         if not key or not key.strip():
-            raise UpstreamServiceError(settings.LLM_PROVIDER)
+            raise UpstreamServiceError(
+                settings.LLM_PROVIDER,
+                failure_kind="missing_credentials",
+            )
         return key.strip(), settings.LLM_PROVIDER
 
     async def _discover_ollama_model(self) -> Optional[str]:
@@ -604,6 +607,11 @@ class ReasoningGateway:
                 f"(provider={provider}, status={exc.response.status_code})"
             )
             raise UpstreamServiceError(provider, exc.response.status_code) from None
+        except httpx.TimeoutException:
+            logger.warning(
+                f"[ReasoningGateway] Configured provider request timed out (provider={provider})"
+            )
+            raise UpstreamServiceError(provider, failure_kind="timeout") from None
         except httpx.RequestError as exc:
             logger.warning(
                 f"[ReasoningGateway] Configured provider request failed (provider={provider}, "
@@ -614,18 +622,30 @@ class ReasoningGateway:
         try:
             data = response.json()
         except ValueError:
-            raise UpstreamServiceError(provider, response.status_code) from None
+            raise UpstreamServiceError(
+                provider,
+                response.status_code,
+                failure_kind="malformed_response",
+            ) from None
 
         if provider == "gemini":
             candidates = data.get("candidates") if isinstance(data, dict) else None
-            parts = candidates[0].get("content", {}).get("parts") if candidates else None
-            text = parts[0].get("text") if parts and isinstance(parts[0], dict) else None
+            candidate = candidates[0] if isinstance(candidates, list) and candidates else None
+            content = candidate.get("content") if isinstance(candidate, dict) else None
+            parts = content.get("parts") if isinstance(content, dict) else None
+            part = parts[0] if isinstance(parts, list) and parts else None
+            text = part.get("text") if isinstance(part, dict) else None
         else:
             choices = data.get("choices") if isinstance(data, dict) else None
-            message = choices[0].get("message") if choices and isinstance(choices[0], dict) else None
+            choice = choices[0] if isinstance(choices, list) and choices else None
+            message = choice.get("message") if isinstance(choice, dict) else None
             text = message.get("content") if isinstance(message, dict) else None
         if not isinstance(text, str) or not text.strip():
-            raise UpstreamServiceError(provider, response.status_code)
+            raise UpstreamServiceError(
+                provider,
+                response.status_code,
+                failure_kind="malformed_response",
+            )
         return text.strip()
 
     async def reason(

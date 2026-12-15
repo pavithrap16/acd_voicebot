@@ -31,6 +31,14 @@ ENV/
 .coverage
 htmlcov/
 .tox/
+test-results/
+playwright-report/
+test-evidence/
+coverage
+
+# Node / Frontend
+node_modules
+.vite
 
 # IDE & OS
 .idea/
@@ -39,9 +47,17 @@ htmlcov/
 *.swo
 .DS_Store
 Thumbs.db
+*.pdf
 
 # Secrets & Environment variables
 .env
-.env.local
+.env.*
+!.env.example
+*.local
+*.secret
+*.pem
+*.key
 /data/notes/
 *.log
+push_to_team_repo.bat
+push_to_team_repo.ps1

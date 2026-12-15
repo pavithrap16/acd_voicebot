@@ -406,4 +406,5 @@ def test_live_docx_tools_reject_paths_outside_workspace(
     assert response.status_code == 400
     assert not (tmp_path / "Exports").exists()
 
-    assert list(tmp_path.iterdir()) == []
+    assert list(tmp_path.iterdir()) == [workspace]
+    assert list(workspace.iterdir()) == []

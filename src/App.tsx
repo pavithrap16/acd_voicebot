@@ -395,6 +395,9 @@ function AppContent({
   const demoScenarioTabValueRef = useRef<DemoScenario | null>(null);
   const [isMicListening, setIsMicListening] = useState(false);
   const [textInput, setTextInput] = useState('');
+  const [wakeActivationId, setWakeActivationId] = useState(0);
+  const wakeActivationInFlightRef = useRef(false);
+  const desktopWakeCallbackRef = useRef<() => void>(() => {});
   const [composerError, setComposerError] = useState<string | null>(null);
   const [isTypingFocused, setIsTypingFocused] = useState(false);
   useEffect(() => {
@@ -746,6 +749,52 @@ function AppContent({
       setLiveBackendFailure(classifyLiveBackendFailure(new Error(result.error.message), 'load'));
     }
   }
+
+  async function activateVoiceFromWakeWord() {
+    if (wakeActivationInFlightRef.current) return;
+    wakeActivationInFlightRef.current = true;
+    let voiceCaptureStarted = false;
+    try {
+      let targetSession = session;
+      if (!targetSession || (targetSession.status !== 'active' && targetSession.status !== 'ready')) {
+        const created = await createSession(undefined, 'Hey Copilot session');
+        if (!created?.ok) {
+          announceAlert('Could not create a voice session. Open the assistant and try again.');
+          return;
+        }
+        targetSession = created.data;
+      }
+
+      if (targetSession.status !== 'active') {
+        const started = await startSession(targetSession);
+        if (!started?.ok) {
+          announceAlert('Could not start the voice session. Open the assistant and try again.');
+          return;
+        }
+        targetSession = started.data;
+        await loadWorkspace({
+          sessionId: targetSession.id,
+          sessionStatus: targetSession.status,
+        });
+      }
+
+      setWakeActivationId((current) => current + 1);
+      announceStatus('Hey Copilot detected. Starting voice capture.');
+      voiceCaptureStarted = true;
+    } finally {
+      if (!voiceCaptureStarted) window.desktopAgent?.setVoiceFlowActive(false);
+      wakeActivationInFlightRef.current = false;
+    }
+  }
+
+  desktopWakeCallbackRef.current = () => {
+    void activateVoiceFromWakeWord();
+  };
+
+  useEffect(() => {
+    if (!window.desktopAgent) return;
+    return window.desktopAgent.onWakeWordDetected(() => desktopWakeCallbackRef.current());
+  }, []);
 
   async function handleEndSession() {
     await endSession();
@@ -1516,7 +1565,9 @@ function AppContent({
             <LiveVoiceCapturePanel
               sessionId={session?.status === 'active' ? session.id : null}
               client={client}
+              backendDemoMode={lastApiResponse?.health.mock_mode}
               onListeningChange={setIsMicListening}
+              wakeActivationId={wakeActivationId}
             />
             <section
               className="panel api-panel"
@@ -1846,10 +1897,10 @@ function AppContent({
                 </div>
               </div>
               <p className="panel-description">
-                Overview of backend capabilities across live, mock-only, blocked, and degraded
-                integrations. Live session lifecycle, SSE replay, health, and audio/text pipeline
-                routes are integrated. Approval decisions can be submitted from the live dialog, but
-                workflow/executor integration and rejection safety remain unverified.
+                Overview of provider-dependent and scoped live capabilities. The speech-to-answer
+                pipeline is connected, and approved local DOCX and note actions run through the
+                backend workflow gate. External integrations and restart-persistent approvals are
+                not included.
               </p>
               <ul className="api-route-list">
                 {apiRouteOverview.map((route) => {

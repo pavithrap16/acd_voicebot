@@ -47,7 +47,12 @@ async function main() {
   const userAppData = path.join(testRoot, 'appdata');
   const userDesktop = path.join(testRoot, 'desktop');
   fs.mkdirSync(userDesktop, { recursive: true });
-  ensureConfigFile(path.join(userAppData, 'VoiceBot'));
+  const config = ensureConfigFile(path.join(userAppData, 'VoiceBot'));
+  fs.writeFileSync(
+    config.configPath,
+    'DEMO_MODE=true\nLLM_PROVIDER=mock\nSTT_PROVIDER=mock\n',
+    { mode: 0o600 },
+  );
   const appEnvironment = {
     ...process.env,
     APPDATA: userAppData,
@@ -56,6 +61,8 @@ async function main() {
     MOCK_MODE: 'true',
     LLM_PROVIDER: 'mock',
     STT_PROVIDER: 'mock',
+    VOICEBOT_TEST_ALLOW_DEMO: '1',
+    VOICEBOT_DISABLE_WAKE_WORD: '1',
   };
   for (const name of [
     'AI_API_KEY',

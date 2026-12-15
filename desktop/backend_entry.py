@@ -1,13 +1,19 @@
 """PyInstaller entrypoint that lets Pydantic load the per-user .env as configured."""
 
 import os
-
-import uvicorn
-
-from app.main import app
+import sys
 
 
 def main() -> None:
+    if sys.argv[1:] == ["--wake-listener"]:
+        from app.wake_listener import run_wake_listener
+
+        raise SystemExit(run_wake_listener())
+
+    import uvicorn
+
+    from app.main import app
+
     uvicorn.run(
         app,
         host=os.environ.get("HOST", "127.0.0.1"),

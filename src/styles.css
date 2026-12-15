@@ -1065,6 +1065,19 @@ h1 {
   scrollbar-gutter: stable;
 }
 
+.transcript-speech-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  margin-bottom: 8px;
+}
+
+.transcript-speech-controls .transcript-speech-note {
+  margin: 0;
+}
+
 .transcript-speech-note,
 .transcript-speech-unavailable {
   margin: 0 0 8px;
@@ -3368,5 +3381,77 @@ h1 {
   .api-feedback svg,
   .live-indicator svg {
     color: currentColor;
+  }
+}
+
+@media (max-width: 440px) {
+  .mock-mode-banner {
+    padding: 5px 10px;
+    font-size: 9.5px;
+  }
+
+  .topbar-content {
+    min-height: 42px;
+    padding: 0 12px;
+  }
+
+  .topbar-mobile-brand strong {
+    font-size: 13px;
+  }
+
+  .main-content {
+    padding: 10px 10px 12px;
+  }
+
+  .page-heading {
+    margin-bottom: 10px;
+  }
+
+  .page-kicker {
+    margin-bottom: 4px;
+    font-size: 7.5px;
+  }
+
+  h1 {
+    font-size: 20px;
+    line-height: 1.15;
+    letter-spacing: -0.6px;
+  }
+
+  .page-description {
+    margin-top: 4px;
+    font-size: 10.5px;
+    line-height: 1.35;
+  }
+
+  .conversation-card {
+    padding: 0 10px 10px;
+    border-radius: 10px;
+  }
+
+  .conversation-header {
+    min-height: auto;
+    gap: 8px;
+    padding: 10px 0;
+  }
+
+  .empty-transcript {
+    min-height: 90px;
+    padding: 12px 6px;
+  }
+
+  .sidebar {
+    min-height: calc(44px + env(safe-area-inset-bottom));
+    padding: 4px 10px calc(4px + env(safe-area-inset-bottom));
+  }
+
+  .nav-link {
+    min-height: 32px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+
+  .page-footer {
+    padding: 8px 10px calc(48px + env(safe-area-inset-bottom) + 8px);
   }
 }

@@ -439,6 +439,48 @@ describe('TranscriptTimeline', () => {
     ).toBeInTheDocument();
   });
 
+  it('automatically speaks newly arriving assistant responses unless auto-speak is turned off', async () => {
+    const spokenTexts: string[] = [];
+    const speak = vi.fn((utterance: SpeechSynthesisUtterance) => {
+      spokenTexts.push(utterance.text);
+    });
+    const cancel = vi.fn();
+
+    vi.stubGlobal(
+      'SpeechSynthesisUtterance',
+      class {
+        text: string;
+
+        onend: ((event: SpeechSynthesisEvent) => void) | null = null;
+
+        onerror: ((event: SpeechSynthesisErrorEvent) => void) | null = null;
+
+        constructor(text: string) {
+          this.text = text;
+        }
+      },
+    );
+    vi.stubGlobal('speechSynthesis', { speak, cancel });
+
+    const { rerender } = render(<TranscriptTimeline events={events} />);
+    expect(speak).not.toHaveBeenCalled();
+
+    const newReply: TranscriptEvent = {
+      type: 'assistant',
+      id: 'seg-auto-reply',
+      segmentId: 'seg-auto-reply',
+      isFinal: true,
+      revision: 1,
+      timestamp: '2026-10-30T10:42:05.000Z',
+      speaker: 'Co-Pilot',
+      text: 'AI Co-Pilot Answer: Here is the spoken reply.',
+    };
+    rerender(<TranscriptTimeline events={[...events, newReply]} />);
+
+    expect(speak).toHaveBeenCalledTimes(1);
+    expect(spokenTexts).toEqual(['Here is the spoken reply.']);
+  });
+
   it('disables speech playback and explains the fallback when browser speech is unavailable', () => {
     vi.stubGlobal('SpeechSynthesisUtterance', undefined);
     vi.stubGlobal('speechSynthesis', undefined);

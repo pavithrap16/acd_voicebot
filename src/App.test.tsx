@@ -269,7 +269,7 @@ describe('Week 1 app shell', () => {
     const approvalRoute = overview.querySelector('.api-route-list li:nth-child(6)');
     expect(approvalRoute).toHaveTextContent('Approvals');
     expect(approvalRoute).toHaveTextContent(
-      'Decision submission uses the backend mock WorkflowGateway',
+      'Backend decisions gate real local file actions in live mode',
     );
     expect(
       within(screen.getByRole('region', { name: 'Demo API' })).getByText('Ready'),
@@ -1575,11 +1575,53 @@ describe('Week 1 app shell', () => {
       ).toBeInTheDocument();
       expect(
         within(liveVoicePanel).getByText(
-          /The inspected backend uses a mock transcription gateway/i,
+          /backend transcription mode is not confirmed yet/i,
         ),
       ).toBeInTheDocument();
     } finally {
       audioEnv.restore();
+    }
+  });
+
+  it('creates a live session and starts voice capture when the desktop wake event arrives', async () => {
+    const audioEnv = setupAppAudioMock();
+    const client = new MockApiClient({ createId: () => 'session-wake-live' });
+    const runPipeline = vi.fn();
+    Object.assign(client, { runPipeline });
+    let wakeHandler: (() => void) | null = null;
+    const previousDesktopAgent = window.desktopAgent;
+    Object.defineProperty(window, 'desktopAgent', {
+      configurable: true,
+      value: {
+        onWakeWordDetected: (callback: () => void) => {
+          wakeHandler = callback;
+          return () => {
+            wakeHandler = null;
+          };
+        },
+        setVoiceFlowActive: vi.fn(),
+      },
+    });
+
+    try {
+      render(<App client={client} mode="live" />);
+      await act(async () => {
+        wakeHandler?.();
+      });
+
+      await waitFor(() => expect(audioEnv.getUserMedia).toHaveBeenCalledOnce());
+      expect(screen.getByText(/Recording/)).toBeInTheDocument();
+      expect(runPipeline).not.toHaveBeenCalled();
+    } finally {
+      audioEnv.restore();
+      if (previousDesktopAgent) {
+        Object.defineProperty(window, 'desktopAgent', {
+          configurable: true,
+          value: previousDesktopAgent,
+        });
+      } else {
+        delete window.desktopAgent;
+      }
     }
   });
 
@@ -1678,7 +1720,7 @@ describe('Week 1 app shell', () => {
     }
   });
 
-  it('renders API capabilities panel showing live, mock-only, blocked, and degraded statuses with clear reasons', () => {
+  it('renders the provider-dependent, blocked, and degraded capability statuses with clear reasons', () => {
     const client = new MockApiClient({ createId: () => 'session-caps' });
     render(<App client={client} mode="demo" />);
 
@@ -1695,7 +1737,7 @@ describe('Week 1 app shell', () => {
     expect(within(capabilitiesPanel).getByText('Chat')).toBeInTheDocument();
     expect(within(capabilitiesPanel).getByText('Agent planning')).toBeInTheDocument();
 
-    // Verify badges for all 4 status kinds exist
+    // Verify badges for the statuses currently exposed by the backend overview
     const liveBadges = within(capabilitiesPanel).getAllByLabelText('Status: Live');
     expect(liveBadges.length).toBeGreaterThanOrEqual(3);
 
@@ -1705,15 +1747,12 @@ describe('Week 1 app shell', () => {
     const blockedBadges = within(capabilitiesPanel).getAllByLabelText('Status: Blocked');
     expect(blockedBadges.length).toBeGreaterThanOrEqual(1);
 
-    const mockOnlyBadges = within(capabilitiesPanel).getAllByLabelText('Status: Mock-only');
-    expect(mockOnlyBadges.length).toBeGreaterThanOrEqual(2);
-
     // Verify reasons are rendered
     expect(
-      within(capabilitiesPanel).getByText(/mock mode returning canned text/i),
+      within(capabilitiesPanel).getByText(/supports live OpenAI Whisper and Groq Whisper/i),
     ).toBeInTheDocument();
     expect(
-      within(capabilitiesPanel).getByText(/no external tool side effects/i),
+      within(capabilitiesPanel).getByText(/other external tools are not connected/i),
     ).toBeInTheDocument();
     expect(
       within(capabilitiesPanel).getByText(/screen context is excluded by default/i),

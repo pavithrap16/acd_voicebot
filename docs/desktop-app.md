@@ -2,9 +2,9 @@
 
 The Electron shell packages the existing frontend with a PyInstaller-built
 FastAPI backend. It binds the backend to `127.0.0.1:8765`, waits for the
-backend `/health` response before opening the UI, and terminates the child
-process when the app exits. Backend stdout/stderr are not forwarded to the
-renderer or console.
+backend `/health` response before opening the UI, and terminates its child
+processes when the app exits. The app remains in the Windows notification area
+when its window is hidden.
 
 ## Requirements
 
@@ -12,6 +12,7 @@ renderer or console.
 - Node.js and npm
 - Python matching the backend's supported dependencies
 - The backend repository checkout, used only while building the executable
+- An internet connection on first launch to download the local wake-word model
 
 ## Build the installer
 
@@ -49,17 +50,46 @@ requires the same `VOICEBOT_BACKEND_SOURCE` value.
 ## First launch and provider configuration
 
 The app creates `%APPDATA%\VoiceBot\.env` on first launch with empty
-credential fields and mock providers enabled. It shows a first-run message
-with an option to open that configuration file. Demo mode works without
-provider keys. To use live providers, add keys to this per-user file and set
-the desired provider/model options there; never put credentials in the
-frontend repository or installer.
+credential fields and live providers configured: OpenAI-compatible Qwen
+(`qwen/qwen3.8-27b`) through OpenRouter and Groq Whisper. It opens the
+configuration file and waits for you to save credentials before starting.
+Startup fails closed if provider credentials are missing or invalid; it does
+not silently fall back to mock mode. The installer contains no keys.
+
+Copy the `OPENROUTER_API_KEY` and `GROQ_API_KEY` values into the per-user file
+using a local editor; never paste credentials into chat or source files. Keep
+`DEMO_MODE=false`, `LLM_PROVIDER=openai_compatible`,
+`LLM_BASE_URL=https://openrouter.ai/api/v1`, `LLM_MODEL=qwen/qwen3.8-27b`,
+and `STT_PROVIDER=groq_whisper`. Do not add a `MOCK_MODE` override.
+
+The Electron desktop app starts in the system tray and listens for "Hey
+Copilot" using the Vosk small English model. The model (about 40 MB) is
+downloaded on first launch to `%APPDATA%\VoiceBot\WakeModel`; wake detection
+runs locally and does not transmit microphone audio. The tray menu can pause
+or resume wake detection, open the app, or quit it. Windows may place the tray
+icon under the hidden-icons `^` menu.
+
+After the wake phrase, the app opens and starts a live voice session and
+recording. Wait until the recording indicator appears before speaking the
+request. Stop the recording and choose **Upload audio for transcription** to
+send it to the configured backend/provider. Existing workflow approval
+prompts remain in effect. The Vosk model is Apache-2.0 licensed. The app does
+not auto-start with Windows.
 
 The backend reads `.env` from `%APPDATA%\VoiceBot` because Electron launches
-it with that working directory. Notes and bounded workspace access are also
-kept under this user-specific directory. The Electron main process removes
-provider-related environment overrides inherited from the launching shell so
-the backend reads the per-user configuration.
+it with that working directory. Notes and exports are kept in the `Notes` and
+`Exports` subdirectories there. Workspace search and DOCX edits are restricted
+to `WORKSPACE_ROOT`; set that value in the per-user file to the exact folder
+you intend to permit (for example, your project or `SAVE Files` directory).
+If omitted, the per-user app-data directory is used. The Electron main process
+removes provider-related and workspace environment overrides inherited from
+the launching shell so the backend reads the per-user configuration.
+
+Live workflow tools save approved notes, search session/workspace context,
+export new DOCX files without overwriting existing files, and apply an exact
+unique text replacement to an existing DOCX only after approval. Paths outside
+the configured workspace are rejected; deletes and unsupported export formats
+are not enabled. Approvals are in-memory and are not restart-persistent.
 
 ## Local API and microphone
 
@@ -73,6 +103,14 @@ The window uses context isolation, no Node integration, and sandboxing. Its
 permission handler grants audio capture only to the app window and denies
 other permission requests. The operating system may still require the user to
 grant microphone access in Windows privacy settings.
+
+The tray wake listener uses the microphone continuously while enabled, but
+only for local wake-phrase detection. When the main voice recording is
+active, the wake listener stops to release the microphone. If the wake model
+cannot be downloaded or the microphone is unavailable, the tray status reports
+that wake detection is unavailable; the app's normal manual controls remain
+available. To use Groq for transcriptions, configure `STT_PROVIDER=groq_whisper`
+and `GROQ_API_KEY` in the per-user `.env`.
 
 ## Tests and verification
 
@@ -92,7 +130,9 @@ python -m pytest -q
 ```
 
 After installation, launch the desktop shortcut, confirm that the app reaches
-the workspace after `/health` is ready, start a session, and use the explicit
-recording control to verify microphone permission. Close the app and confirm
-that the local backend process has exited. A fixed local port is used; an
-unavailable port or failed health check produces a startup error window.
+the workspace after `/health` is ready, and check the tray menu status. Say
+"Hey Copilot", wait for the recording indicator, then test the recording and
+explicit upload flow. Close the window to hide the app; choose **Quit** in the
+tray menu to stop wake detection and the local backend. A fixed local port is
+used; an unavailable port or failed health check produces a startup error
+window.

@@ -33,7 +33,9 @@
     "files": [
       "dist/**/*",
       "desktop/main.cjs",
-      "desktop/runtime.cjs"
+      "desktop/runtime.cjs",
+      "desktop/preload.cjs",
+      "desktop/assets/app.ico"
     ],
     "extraResources": [
       {

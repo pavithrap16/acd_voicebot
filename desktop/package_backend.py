@@ -62,6 +62,8 @@ def main() -> int:
         "app",
         "--collect-submodules",
         "uvicorn",
+        "--collect-binaries",
+        "vosk",
         str(entrypoint),
     ]
     environment = os.environ.copy()

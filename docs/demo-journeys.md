@@ -125,7 +125,7 @@ from request outcome: a timed-out request can occur while the network is still o
 | Request           | The user chooses a sample document and asks for a summary and note.                                                                                                                           | `ContextSourcesPanel` can show the available source; `SessionControls` starts the session. A task-specific request control still needs to be added: the current composer is disabled.               | **mock** — use a bundled sample document and fixed request.                                                                                     | **needs backend** — document selection/context and request submission need an agreed contract and implementation.                                                                                                                                |
 | Transcript        | The request is represented as finalized user speech/text, with the selected document identified without exposing its contents unnecessarily.                                                  | `TranscriptTimeline`                                                                                                                                                                                | **mock** — supply task-specific transcript events. Existing mock streams currently use a product-design-review request, not this document task. | **needs backend** — real transcription and session event delivery require backend support.                                                                                                                                                       |
 | Plan              | The assistant proposes reading the selected document, preparing a summary, and saving it as a note.                                                                                           | `WorkflowProgress` shows workflow steps and statuses; `TranscriptTimeline` can show the user-facing explanation.                                                                                    | **mock** — provide fixed plan and workflow events. The current backend-mock stream demonstrates a different agenda workflow.                    | **needs backend** — real planning and authoritative workflow events require backend support.                                                                                                                                                     |
-| Approval          | Before the note is saved, the user reviews the proposed note action and approves or rejects it.                                                                                               | `ToolApprovalDemo` is the local preview. The live `ApprovalDecisionDialog` submits a typed decision for a streamed pending action but lacks note-specific details and authoritative outcome events. | **mock** — record an in-memory decision only; clearly state that no note is saved and no tool runs.                                             | **partial** — a pending-action event and decision route exist, but affected-resource/operation details, workflow/executor integration, and post-decision events are missing. See [approval-contract-blocker.md](./approval-contract-blocker.md). |
+| Approval          | Before the note is saved, the user reviews the proposed note action and approves or rejects it.                                                                                               | `ToolApprovalDemo` is the local preview. The live `ApprovalDecisionDialog` shows the mock backend's operation/resource details, checks the session-bound decision response, and leaves workflow progress to correlated session events. | **mock** — record an in-memory decision only; clearly state that no note is persisted and production execution is unverified.                     | **partial** — the approval contract is implemented against the in-memory mock dispatcher; production persistence, executor integration, and rejection safety remain open. See [approval-contract-blocker.md](./approval-contract-blocker.md). |
 | Result or failure | On mock approval, show the summary and a clear “saved in demo only” result. On rejection, show that nothing was saved. On timeout, explain the failure and offer a safe retry/reconnect path. | `TranscriptTimeline` shows user-facing result or failure messages; `WorkflowProgress` shows step status; `SessionControls` can show session request errors and retry.                               | **mock** — use deterministic success, rejection, and timeout outcomes; retry must not duplicate a simulated save.                               | **needs backend** — summary generation, note persistence, timeout semantics, and safe retry behavior need backend implementation and contract verification.                                                                                      |
 
 ## Required behavior for the demo
@@ -145,42 +145,35 @@ from request outcome: a timed-out request can occur while the network is still o
 
 ## Current implementation boundary
 
-The current UI provides the named display components, but this journey is not yet wired end to
-end. The composer in `App` is disabled, the existing backend-mock stream is a product-design
-review/agenda example, and `ToolApprovalDemo` is a disconnected local preview for a different
-mock request. The live `ApprovalDecisionDialog` can submit the current typed decision request, but
-its response does not prove execution or authoritative workflow state. The local preview
-explicitly sends no approval decision and executes no tool. Replace or extend these fixtures and
-connect the stages before presenting this as the document-summary demo.
+The app has a request composer and deterministic mock journeys, but this specific selected-document
+workflow is not a real document-selection, reading, or note-persistence flow. Its approval contract
+is integrated with the supplied backend in mock mode; it is not evidence of a production executor.
+Demo-mode approvals remain a local simulation and explicitly do not persist a note or invoke the
+backend. Do not present mock output as a real file operation.
 
-Live approval and note persistence remain blocked until the backend publishes and implements the
-required contracts. Do not invent approval route names, event fields, or persistence guarantees in
-the frontend.
+## Production backend confirmation checklist
 
-## Backend confirmation checklist
-
-The following items must be confirmed before provisional mock assumptions are treated as live API
-contracts:
+The mock contracts below are exercised locally. The following items must still be confirmed and
+implemented for production before these assumptions are treated as production API contracts:
 
 - **Session shapes:** confirm whether create/start/end responses and session retrieval use the
   local `Session` shape, including lifecycle statuses, capture state, timestamp format, and context
   sources.
-- **Event and workflow shapes:** confirm the transcript and workflow event fields, allowed workflow
-  statuses, sequence guarantees, and whether workflow results are authoritative.
-- **Approval fields:** define the stable approval identifier; session/workflow correlation; proposed
-  operation and consent-relevant arguments; reason for approval; risk level and allowed values; and
-  affected-resource identity and user-facing description.
-- **Decision route:** publish the HTTP method and path, where the approval identifier is supplied,
-  allowed approve/reject values, exact request and success-response schemas, status codes, and
-  stale, duplicate, invalid, or conflicting-decision errors.
+- **Event and workflow shapes:** define production event fields, allowed workflow statuses,
+  sequence guarantees, durable delivery/replay, and authoritative workflow results.
+- **Approval fields:** confirm production semantics for the session/action identifiers,
+  workflow/step/correlation fields, operation and consent-relevant arguments, reason for approval,
+  risk levels, and affected-resource identity.
+- **Decision route:** confirm that production retains the mock route's required `session_id`,
+  decision schema, response statuses, and stale, duplicate, invalid, or conflicting-decision errors.
 - **Replay cursor:** confirm whether the SSE `id` equals `eventId`, the cursor fields and resume
   parameters, ordering and sequence behavior, duplicate suppression, and replay/reset behavior
   after reconnect.
 - **Timeout and error codes:** enumerate standard error codes and HTTP statuses, including timeout
   representation; distinguish request timeout from confirmed offline/network failure; define retry
   rules and how the client knows whether a timed-out operation completed.
-- **Post-decision events and results:** define events emitted after approval/rejection, their
-  correlation to approval/workflow/execution, allowed status transitions, ordering and replay, and
-  the authoritative completion/failure event and user-facing result/error schema.
+- **Post-decision events and results:** define durable events emitted after approval/rejection,
+  their correlation to approval/workflow/execution, allowed status transitions, ordering and replay,
+  and the authoritative completion/failure event and user-facing result/error schema.
 - **Retry safety:** specify idempotency or operation-status lookup for state-changing requests so a
   timeout and retry cannot execute a save twice.

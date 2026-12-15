@@ -134,6 +134,8 @@ export type DemoScenarioDefinition = Readonly<{
   toolName: string;
   riskLevel: string;
   operationSummary: string;
+  affectedResource: string;
+  correlationId: string;
   inputText: string;
   summaryText: string;
   approvalTimeoutDelayMs?: number;
@@ -317,11 +319,14 @@ function toBackendWorkflowEvent(
   stepTitle: string,
   status: Extract<SessionStreamEvent, { type: 'workflow' }>['status'],
   detail: string,
+  workflowId = `backend-pipeline-${source.session_id}`,
+  correlationId?: string,
 ): Extract<SessionStreamEvent, { type: 'workflow' }> {
   return {
     type: 'workflow',
     id: source.event_id,
-    workflowId: `backend-pipeline-${source.session_id}`,
+    workflowId,
+    ...(correlationId ? { correlationId } : {}),
     stepId,
     stepTitle,
     status,
@@ -406,8 +411,22 @@ function toSessionStreamMessage(source: BackendSessionEvent): SessionStreamMessa
     const reason = textFrom('message');
     const actionId = textFrom('action_id').trim();
     const toolName = textFrom('tool_name').trim();
+    const operationSummary = textFrom('operation_summary').trim();
+    const affectedResource = textFrom('affected_resource').trim();
+    const preview = textFrom('preview');
+    const workflowId = textFrom('workflow_id').trim();
+    const stepId = textFrom('step_id').trim();
+    const correlationId = textFrom('correlation_id').trim();
     const approvalRequest =
-      payload.approval_required === true && actionId && toolName
+      payload.approval_required === true &&
+      actionId &&
+      toolName &&
+      payload.session_id === source.session_id &&
+      operationSummary &&
+      affectedResource &&
+      workflowId &&
+      stepId &&
+      correlationId
         ? {
             eventId,
             sessionId: source.session_id,
@@ -415,6 +434,12 @@ function toSessionStreamMessage(source: BackendSessionEvent): SessionStreamMessa
             toolName,
             riskLevel: riskLevel.trim() || 'Unspecified',
             message: reason,
+            operationSummary,
+            affectedResource,
+            ...(preview ? { preview } : {}),
+            workflowId,
+            stepId,
+            correlationId,
           }
         : undefined;
     return message(
@@ -424,6 +449,8 @@ function toSessionStreamMessage(source: BackendSessionEvent): SessionStreamMessa
         toolName || 'Tool approval',
         'awaiting-approval',
         [riskLevel ? `Risk level ${riskLevel}.` : '', reason].filter(Boolean).join(' '),
+        workflowId || `backend-pipeline-${source.session_id}`,
+        correlationId,
       ),
       undefined,
       approvalRequest,
@@ -472,42 +499,46 @@ function toSessionStreamMessage(source: BackendSessionEvent): SessionStreamMessa
     const status = textFrom('status');
     const toolStatus = textFrom('tool_status');
     const toolName = textFrom('tool_name').trim();
-    const isRejected = status === 'rejected_by_user' || toolStatus === 'cancelled';
+    const workflowId = textFrom('workflow_id').trim();
+    const stepId = textFrom('step_id').trim();
+    const correlationId = textFrom('correlation_id').trim();
+    const isRejected = status === 'rejected_by_user' && toolStatus === 'cancelled';
+    const isExecuted = status === 'approved_and_executed' && toolStatus === 'executed';
+    if (
+      !actionId ||
+      !toolName ||
+      payload.session_id !== source.session_id ||
+      !workflowId ||
+      stepId !== actionId ||
+      !correlationId ||
+      (!isRejected && !isExecuted)
+    ) {
+      return message(transcript('system', 'Approval status could not be verified.'));
+    }
+
     const approvalEvent = toBackendWorkflowEvent(
       source,
-      actionId || 'approval',
-      toolName || 'Tool approval',
+      actionId,
+      toolName,
       isRejected ? 'rejected' : 'succeeded',
       isRejected ? 'Approval rejected; action will not execute.' : 'Approval decision recorded.',
+      workflowId,
+      correlationId,
     );
 
     if (isRejected) {
       return message(approvalEvent);
     }
 
-    const executionStatus =
-      toolStatus === 'executed' || status === 'approved_and_executed'
-        ? 'succeeded'
-        : toolStatus === 'failed'
-          ? 'failed'
-          : toolStatus === 'executing' || status === 'approved'
-            ? 'running'
-            : null;
-    if (!executionStatus) {
-      return message(approvalEvent);
-    }
-
     const executionEvent = toBackendWorkflowEvent(
       source,
       'tool-execution',
-      toolName ? `${toolName} execution` : 'Action execution',
-      executionStatus,
+      `${toolName} execution`,
+      'succeeded',
       textFrom('message') ||
-        (executionStatus === 'running'
-          ? 'Executing the approved action…'
-          : executionStatus === 'succeeded'
-            ? 'The approved action completed.'
-            : 'The action execution failed.'),
+        'The approved action completed.',
+      workflowId,
+      correlationId,
     );
     return message(approvalEvent, [executionEvent]);
   }
@@ -587,6 +618,7 @@ function buildScenarioDefinition(
     toolName: string;
     riskLevel: string;
     operationSummary: string;
+    affectedResource: string;
     inputText: string;
     interimText: string;
     summaryText: string;
@@ -602,6 +634,7 @@ function buildScenarioDefinition(
   const baseTimestampMs = Date.parse(spec.createdAt);
   const ts = (stepOffset: number) => new Date(baseTimestampMs + stepOffset * 1000).toISOString();
   const workflowId = `demo-${spec.scenario}-wf`;
+  const correlationId = `demo-${spec.scenario}-correlation`;
   const userSegmentId = `demo-${spec.scenario}-user-seg`;
 
   const events: readonly SessionStreamMessage[] = [
@@ -693,6 +726,11 @@ function buildScenarioDefinition(
         toolName: spec.toolName,
         riskLevel: spec.riskLevel,
         message: spec.operationSummary,
+        operationSummary: spec.operationSummary,
+        affectedResource: spec.affectedResource,
+        workflowId,
+        stepId: spec.actionId,
+        correlationId,
       },
     },
   ];
@@ -726,6 +764,8 @@ function buildScenarioDefinition(
     toolName: spec.toolName,
     riskLevel: spec.riskLevel,
     operationSummary: spec.operationSummary,
+    affectedResource: spec.affectedResource,
+    correlationId,
     inputText: spec.inputText,
     summaryText: spec.summaryText,
     ...(spec.approvalTimeoutDelayMs !== undefined
@@ -752,6 +792,7 @@ const DEMO_SCENARIOS: Readonly<Record<DemoScenario, DemoScenarioDefinition>> = {
     toolName: 'save_note',
     riskLevel: 'B',
     operationSummary: 'Save generated summary to workspace notes',
+    affectedResource: 'workspace/summary-note.md',
     inputText: 'Summarize the Q4 planning document and save a note.',
     interimText: 'Summarize the Q4 planning document',
     summaryText:
@@ -775,6 +816,7 @@ const DEMO_SCENARIOS: Readonly<Record<DemoScenario, DemoScenarioDefinition>> = {
     toolName: 'delete_archived_notes',
     riskLevel: 'C',
     operationSummary: 'Delete archived workspace notes',
+    affectedResource: 'workspace/archived-notes',
     inputText: 'Review archived notes and prepare cleanup.',
     interimText: 'Review archived notes',
     summaryText: 'Found 3 archived notes eligible for removal after explicit approval.',
@@ -796,6 +838,7 @@ const DEMO_SCENARIOS: Readonly<Record<DemoScenario, DemoScenarioDefinition>> = {
     toolName: 'save_note',
     riskLevel: 'B',
     operationSummary: 'Save risk summary after retry recovery',
+    affectedResource: 'workspace/risk-summary.md',
     inputText: 'Summarize project risks and save a recovery note.',
     interimText: 'Summarize project risks',
     summaryText:
@@ -1427,13 +1470,18 @@ export class BackendMockApiClient extends MockApiClient {
       if (approval && !isRejected && this.executionTimers.has(request.action_id)) {
         const inFlightResponse: ApprovalDecisionResponse = {
           action_id: request.action_id,
-          status: 'approved',
+          status: 'approved_and_executed',
+          tool_status: 'executed',
+          session_id: request.session_id,
+          workflow_id: `demo-${this.getDemoScenario()}-wf`,
+          step_id: request.action_id,
+          correlation_id: `demo-${this.getDemoScenario()}-correlation`,
           message: 'Approval decision recorded. Simulated, not real backend enforcement.',
         };
         if (idempotencyKey) this.approvalResponsesByKey.set(idempotencyKey, inFlightResponse);
         return inFlightResponse;
       }
-      const response = await super.submitApprovalDecision(request, options);
+      const baseResponse = await super.submitApprovalDecision(request, options);
       if (listeners?.size && approval && isRejected) {
         const def = this.getScenarioDefinition();
         this.emitSessionEvent(approval.sessionId, {
@@ -1447,6 +1495,8 @@ export class BackendMockApiClient extends MockApiClient {
           detail: 'Rejected. No action was taken.',
         });
       }
+      const response = this.withBackendApprovalOutcome(request, baseResponse);
+      if (idempotencyKey) this.approvalResponsesByKey.set(idempotencyKey, response);
       return response;
     }
 
@@ -1535,11 +1585,33 @@ export class BackendMockApiClient extends MockApiClient {
 
     const approvedResponse: ApprovalDecisionResponse = {
       action_id: request.action_id,
-      status: 'approved',
+      status: 'approved_and_executed',
+      tool_status: 'executed',
+      session_id: request.session_id,
+      workflow_id: `demo-${this.getDemoScenario()}-wf`,
+      step_id: request.action_id,
+      correlation_id: `demo-${this.getDemoScenario()}-correlation`,
       message: 'Approval decision recorded. Simulated, not real backend enforcement.',
     };
     if (idempotencyKey) this.approvalResponsesByKey.set(idempotencyKey, approvedResponse);
     return approvedResponse;
+  }
+
+  private withBackendApprovalOutcome(
+    request: ApprovalDecisionRequest,
+    response: ApprovalDecisionResponse,
+  ): ApprovalDecisionResponse {
+    const definition = this.getScenarioDefinition();
+    const rejected = response.status.includes('reject');
+    return {
+      ...response,
+      status: rejected ? 'rejected_by_user' : 'approved_and_executed',
+      tool_status: rejected ? 'cancelled' : 'executed',
+      session_id: request.session_id,
+      workflow_id: `demo-${definition.scenario}-wf`,
+      step_id: request.action_id,
+      correlation_id: `demo-${definition.scenario}-correlation`,
+    };
   }
 
   override subscribeToSessionEvents(
@@ -1996,7 +2068,15 @@ function isApprovalDecisionResponse(value: unknown): value is ApprovalDecisionRe
     isRecord(value) &&
     typeof value.action_id === 'string' &&
     typeof value.status === 'string' &&
-    typeof value.message === 'string'
+    typeof value.message === 'string' &&
+    (value.result === undefined || value.result === null || isRecord(value.result)) &&
+    (value.tool_status === undefined || typeof value.tool_status === 'string') &&
+    (value.session_id === undefined || typeof value.session_id === 'string') &&
+    (value.workflow_id === undefined || typeof value.workflow_id === 'string') &&
+    (value.step_id === undefined || typeof value.step_id === 'string') &&
+    (value.correlation_id === undefined ||
+      value.correlation_id === null ||
+      typeof value.correlation_id === 'string')
   );
 }
 

@@ -149,9 +149,9 @@ Mode is normally selected when the app starts, with one recovery exception:
   - Refreshing does not restore the previous session, transcript, or pending approval. Live mode starts with no session; Demo mode initializes its local `"Product design review"` session.
 
 ### Where to report a problem
-- **TODO**: Add the team-confirmed issue tracker URL or support contact here before release.
-  Do not substitute the repository's Issues page unless the team confirms that
-  Issues is enabled and approves it for support.
+- Report the problem through your team's approved communication channel and follow
+  its guidance for submitting software issues. No specific support contact or
+  issue tracker has been confirmed for this project.
 
 ### What to include in a report
 - **Browser and version** (for example, Chrome 131 or Edge 131)

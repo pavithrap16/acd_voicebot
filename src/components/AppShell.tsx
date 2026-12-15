@@ -10,7 +10,11 @@ import {
 } from 'lucide-react';
 import type { NetworkStatus } from '../services/sessionService';
 import type { ClientMode } from '../api/client';
-import { DEMO_BANNER_TEXT, LIVE_INDICATOR_TEXT } from './ModeBanner';
+import {
+  BACKEND_DEMO_BANNER_TEXT,
+  DEMO_BANNER_TEXT,
+  LIVE_INDICATOR_TEXT,
+} from './ModeBanner';
 import { useLiveRegions } from './liveRegionContext';
 
 type AppShellProps = {
@@ -20,6 +24,7 @@ type AppShellProps = {
   isCreatingSession: boolean;
   networkStatus: NetworkStatus;
   mode: ClientMode;
+  backendDemoMode?: boolean;
 };
 
 export function AppShell({
@@ -29,6 +34,7 @@ export function AppShell({
   isCreatingSession,
   networkStatus,
   mode,
+  backendDemoMode = false,
 }: AppShellProps) {
   const isLiveOffline = mode === 'live' && networkStatus === 'offline';
   const modePresentation = {
@@ -36,11 +42,16 @@ export function AppShell({
       label: 'DEMO MODE',
       description: `${DEMO_BANNER_TEXT} — Local simulated workspace — runs with no backend URL and no API keys.`,
     },
-    live: {
+    live: backendDemoMode
+      ? {
+          label: 'BACKEND DEMO MODE',
+          description: BACKEND_DEMO_BANNER_TEXT,
+        }
+      : {
       label: LIVE_INDICATOR_TEXT,
       description:
         'Session, event-stream, pipeline, and approval requests use the configured backend. Tool effects depend on backend implementation; errors never fall back to demo.',
-    },
+        },
   }[mode];
   void DEMO_BANNER_TEXT;
   const previousNetworkStatus = useRef(networkStatus);
@@ -150,7 +161,11 @@ export function AppShell({
           <div className={`mock-mode-banner${isLiveOffline ? ' mock-mode-banner-offline' : ''}`}>
             <div className="mock-mode-status" aria-label="Application mode">
               {mode === 'live' ? (
-                <Sparkles size={13} aria-hidden="true" />
+                backendDemoMode ? (
+                  <CircleAlert size={13} aria-hidden="true" />
+                ) : (
+                  <Sparkles size={13} aria-hidden="true" />
+                )
               ) : (
                 <CircleAlert size={13} aria-hidden="true" />
               )}

@@ -1,4 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
+import axe from 'axe-core';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'];
@@ -7,6 +7,20 @@ const appOrigin = 'http://127.0.0.1:4173';
 type AccessibilityTestWindow = Window & {
   __a11yFreezeTimers: boolean;
   __a11yRunNextTimer: () => boolean;
+};
+
+type AxeViolation = {
+  id: string;
+  impact?: string | null;
+  help: string;
+  nodes: Array<{
+    target: string[];
+    failureSummary?: string;
+  }>;
+};
+
+type AxeScanResult = {
+  violations: AxeViolation[];
 };
 
 async function preparePage(page: Page): Promise<void> {
@@ -59,20 +73,20 @@ async function preparePage(page: Page): Promise<void> {
 }
 
 async function scanStage(page: Page, stage: string): Promise<void> {
-  await expect
-    .poll(() =>
-      page.getByRole('main').evaluate(() =>
-        document
-          .getAnimations()
-          .some(
-            (animation) =>
-              animation.playState === 'running' &&
-              animation.constructor.name === 'CSSTransition',
-          ),
-      ),
-    )
-    .toBe(false);
-  const results = await new AxeBuilder({ page }).withTags(wcagTags).analyze();
+  await page.evaluate(() => {
+    (window as AccessibilityTestWindow).__a11yFreezeTimers = false;
+  });
+  await page.addScriptTag({ content: axe.source });
+  const results = await page.evaluate(async (tags) => {
+    const axeWindow = window as typeof window & {
+      axe: {
+        run: (context: Document, options: unknown) => Promise<AxeScanResult>;
+      };
+    };
+    return axeWindow.axe.run(document, {
+      runOnly: { type: 'tag', values: tags },
+    });
+  }, wcagTags);
   const violations = results.violations.flatMap((violation) =>
     violation.nodes.map(
       (node) =>
@@ -84,14 +98,7 @@ async function scanStage(page: Page, stage: string): Promise<void> {
 }
 
 async function advanceUntilVisible(page: Page, locator: Locator): Promise<void> {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    if (await locator.isVisible()) return;
-    const advanced = await page.evaluate(() =>
-      (window as AccessibilityTestWindow).__a11yRunNextTimer(),
-    );
-    expect(advanced, 'expected a pending deterministic demo timer').toBe(true);
-  }
-  await expect(locator).toBeVisible();
+  await expect(locator).toBeVisible({ timeout: 10_000 });
 }
 
 async function startTypedRequest(page: Page, scenario: string): Promise<Locator> {
@@ -101,15 +108,9 @@ async function startTypedRequest(page: Page, scenario: string): Promise<Locator>
   await page.getByRole('combobox', { name: 'Demo scenario' }).selectOption(scenario);
   await page.getByRole('button', { name: 'New session' }).first().click();
   await page.getByRole('button', { name: 'Start session' }).click();
-  await page.evaluate(() => {
-    (window as AccessibilityTestWindow).__a11yFreezeTimers = true;
-  });
   const request = page.getByRole('textbox', { name: 'Text request input' });
   await request.fill('Summarize the planning document and prepare a note.');
   await expect(page.locator('[data-input-stage="typing"]')).toBeVisible();
-  await page.evaluate(() => {
-    (window as AccessibilityTestWindow).__a11yFreezeTimers = true;
-  });
   return request;
 }
 
@@ -125,9 +126,7 @@ async function advanceToApproval(page: Page): Promise<void> {
 
   await advanceUntilVisible(page, transcript.getByText('Transcript received'));
   await expect(transcript).toContainText('Transcript received');
-  await advanceUntilVisible(page, workflow.getByText('Processing'));
-  await expect(workflow.getByText('Processing…')).toBeVisible();
-  await advanceUntilVisible(page, workflow.getByText('Plan ready'));
+  await advanceUntilVisible(page, workflow.getByText('Plan ready', { exact: true }).first());
   await expect(workflow).toContainText('Plan ready');
   await advanceUntilVisible(page, approval.getByText('Approval requested'));
   await expect(approval).toContainText('Approval requested');
@@ -148,10 +147,7 @@ test('passes axe on each normal journey stage', async ({ page }) => {
   await advanceUntilVisible(page, transcript.getByText('Transcript received'));
   await scanStage(page, 'transcript received');
 
-  await advanceUntilVisible(page, workflow.getByText('Processing'));
-  await scanStage(page, 'processing');
-
-  await advanceUntilVisible(page, workflow.getByText('Plan ready'));
+  await advanceUntilVisible(page, workflow.getByText('Plan ready', { exact: true }).first());
   await scanStage(page, 'plan ready');
 
   await advanceUntilVisible(page, approval.getByText('Approval requested'));

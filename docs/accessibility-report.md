@@ -2,7 +2,7 @@
 
 ## Summary
 
-Latest closeout verification on **2026-12-13** passed: the unit suite reported **194
+Latest closeout verification on **2026-12-13** passed: the unit suite reported **196
 passed, 5 skipped**, the full Playwright suite reported **22 passed**, the
 isolated accessibility spec reported **3 passed**, and `npm run build` passed.
 The final closeout command results are listed in
@@ -25,6 +25,12 @@ Microsoft Edge, Windows 11, 2026-12-13** for **Completion (7/7)**, **Rejection
 readers remain **not verified**.
 
 Automated checks supplement and do not replace manual accessibility review.
+
+The transcript includes a user-activated browser speech control for final
+assistant responses, with a matching stop control and visible text fallback.
+Speech never starts automatically. Focused unit tests exercise the browser
+speech API through a mock; real-browser speech and additional assistive
+technology combinations have not been manually verified.
 
 ## Axe results
 

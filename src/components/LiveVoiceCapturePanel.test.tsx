@@ -230,7 +230,7 @@ describe('LiveVoiceCapturePanel - real browser audio & permission path', () => {
     expect(await screen.findByText('Backend transcription response received.')).toBeInTheDocument();
     expect(screen.getByText('Mock transcription result.')).toBeInTheDocument();
     expect(
-      screen.getByText(/returns canned text and does not recognize the recorded speech/i),
+      screen.getByText(/backend transcription mode is not confirmed yet/i),
     ).toBeInTheDocument();
 
     // Clear voice result to return to idle
@@ -238,6 +238,29 @@ describe('LiveVoiceCapturePanel - real browser audio & permission path', () => {
     expect(getVoiceStatus()).toHaveTextContent(
       'Microphone off. No audio is being recorded or transmitted.',
     );
+  });
+
+  it('starts recording on a desktop wake activation without uploading audio', async () => {
+    const runPipeline = vi.fn();
+    const { rerender } = render(
+      <LiveVoiceCapturePanel
+        sessionId="session-001"
+        client={{ runPipeline }}
+        wakeActivationId={0}
+      />,
+    );
+
+    rerender(
+      <LiveVoiceCapturePanel
+        sessionId="session-001"
+        client={{ runPipeline }}
+        wakeActivationId={1}
+      />,
+    );
+
+    await waitFor(() => expect(browserAudio.getUserMedia).toHaveBeenCalledOnce());
+    expect(getVoiceStatus()).toHaveTextContent('Recording');
+    expect(runPipeline).not.toHaveBeenCalled();
   });
 
   it('covers discard during recording: stops tracks and never transmits audio', async () => {

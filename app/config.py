@@ -86,6 +86,11 @@ class Settings(BaseSettings):
 
     @property
     def openai_compatible_api_key(self) -> Optional[str]:
+        base = (self.LLM_BASE_URL or "").lower()
+        if "groq.com" in base and self.GROQ_API_KEY:
+            return self.GROQ_API_KEY
+        if "openrouter.ai" in base and self.OPENROUTER_API_KEY:
+            return self.OPENROUTER_API_KEY
         return self.OPENAI_API_KEY or self.GROQ_API_KEY or self.OPENROUTER_API_KEY or self.AI_API_KEY
 
     @property
@@ -197,11 +202,11 @@ def validate_startup_config(app_settings: Settings) -> None:
                 "Startup Configuration Invalid: set OPENAI_API_KEY, GROQ_API_KEY, or "
                 "OPENROUTER_API_KEY (or legacy AI_API_KEY) for LLM_PROVIDER=openai_compatible."
             )
-        if app_settings.STT_PROVIDER != "openai_whisper":
-            raise ConfigurationError(
-                "Startup Configuration Invalid: STT_PROVIDER=openai_whisper is required when DEMO_MODE is disabled."
-            )
-        if not app_settings.OPENAI_API_KEY and not app_settings.AI_API_KEY:
+        if (
+            app_settings.STT_PROVIDER == "openai_whisper"
+            and not app_settings.OPENAI_API_KEY
+            and not app_settings.AI_API_KEY
+        ):
             raise ConfigurationError(
                 "Startup Configuration Invalid: OPENAI_API_KEY is required (or legacy AI_API_KEY) "
                 "for STT_PROVIDER=openai_whisper."

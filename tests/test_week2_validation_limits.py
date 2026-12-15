@@ -50,7 +50,7 @@ def test_malformed_request_validation(client: TestClient):
 
 def test_startup_config_validation_success():
     """Default configuration validation passes cleanly with safe mock default."""
-    cfg = Settings(MOCK_MODE=True)
+    cfg = Settings(_env_file=None, MOCK_MODE=True)
     # Must not raise ConfigurationError
     validate_startup_config(cfg)
     assert cfg.MOCK_MODE is True
@@ -58,7 +58,7 @@ def test_startup_config_validation_success():
 
 def test_startup_config_validation_failure_on_missing_api_key():
     """When MOCK_MODE is False and all provider credentials are missing, startup fails clearly."""
-    cfg = Settings(MOCK_MODE=False, AI_API_KEY=None)
+    cfg = Settings(_env_file=None, MOCK_MODE=False, AI_API_KEY=None)
     with pytest.raises(ConfigurationError) as exc_info:
         validate_startup_config(cfg)
     assert "Startup Configuration Invalid" in str(exc_info.value)

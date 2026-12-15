@@ -6,6 +6,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from app.config import settings
 from app.main import app
 from app.repositories.session_repo import session_repository
 from app.core.security import rate_limiter
@@ -38,8 +39,17 @@ def pytest_runtest_call(item):
 
 
 @pytest.fixture(autouse=True)
-def clean_repository():
-    """Ensure in-memory repository, rate limiter, and workflow gateway reset before each test."""
+def clean_repository(monkeypatch):
+    """Ensure in-memory repository, config defaults, rate limiter, and gateway reset before each test."""
+    monkeypatch.setattr(settings, "DEMO_MODE", True)
+    monkeypatch.setattr(settings, "MOCK_MODE", None)
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "mock")
+    monkeypatch.setattr(settings, "STT_PROVIDER", "mock")
+    monkeypatch.setattr(settings, "AI_API_KEY", None)
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", None)
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", None)
+    monkeypatch.setattr(settings, "GROQ_API_KEY", None)
+    monkeypatch.setattr(settings, "OPENROUTER_API_KEY", None)
     rate_limiter.reset()
     workflow_gateway.reset()
     _clear_repo_isolated()

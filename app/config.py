@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     LLM_BASE_URL: Optional[str] = None
     STT_PROVIDER: str = "mock"
     STT_MODEL: str = "whisper-1"
+    GROQ_STT_MODEL: str = "whisper-large-v3"
     NOTES_DIR: Path = Field(default_factory=lambda: Path(__file__).resolve().parents[1] / "data" / "notes")
     WORKSPACE_ROOT: Path = Field(default_factory=lambda: Path(__file__).resolve().parents[1])
     DEBUG: bool = False
@@ -109,8 +110,8 @@ class Settings(BaseSettings):
     @classmethod
     def validate_stt_provider(cls, value: str) -> str:
         normalized = value.strip().lower()
-        if normalized not in {"mock", "openai_whisper"}:
-            raise ValueError("STT_PROVIDER must be mock or openai_whisper")
+        if normalized not in {"mock", "openai_whisper", "groq_whisper"}:
+            raise ValueError("STT_PROVIDER must be mock, openai_whisper, or groq_whisper")
         return normalized
 
     @field_validator("RATE_LIMIT_PER_MINUTE")
@@ -210,6 +211,11 @@ def validate_startup_config(app_settings: Settings) -> None:
             raise ConfigurationError(
                 "Startup Configuration Invalid: OPENAI_API_KEY is required (or legacy AI_API_KEY) "
                 "for STT_PROVIDER=openai_whisper."
+            )
+        if app_settings.STT_PROVIDER == "groq_whisper" and not app_settings.GROQ_API_KEY:
+            raise ConfigurationError(
+                "Startup Configuration Invalid: GROQ_API_KEY is required for "
+                "STT_PROVIDER=groq_whisper."
             )
 
     if app_settings.SESSION_TTL_SECONDS < 5:

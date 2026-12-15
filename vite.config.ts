@@ -20,11 +20,10 @@ type MockExecutionRequest = {
 function isMockExecutionRequest(
   value: Connect.IncomingMessage,
 ): value is Connect.IncomingMessage & MockExecutionRequest {
-  const request = value as Record<string, unknown>;
   return (
-    typeof request.method === 'string' &&
-    typeof request.setEncoding === 'function' &&
-    typeof request.on === 'function'
+    typeof value.method === 'string' &&
+    typeof value.setEncoding === 'function' &&
+    typeof value.on === 'function'
   );
 }
 
@@ -104,12 +103,13 @@ function mockExecutionTracePlugin(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  base: mode === 'desktop' ? './' : '/',
   plugins: [react(), mockExecutionTracePlugin()],
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     clearMocks: true,
-    exclude: [...configDefaults.exclude, 'e2e/**'],
+    exclude: [...configDefaults.exclude, 'e2e/**', 'desktop/**'],
   },
-});
+}));

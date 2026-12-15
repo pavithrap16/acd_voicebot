@@ -6,6 +6,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+!.env.desktop
 *.secret
 *.pem
 *.key
@@ -19,3 +20,6 @@ test-results/
 playwright-report/
 test-evidence/
 *.local
+desktop/bin/
+desktop/.work/
+release/

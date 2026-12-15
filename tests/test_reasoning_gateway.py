@@ -143,6 +143,42 @@ async def test_reasoning_export_tool_contract():
     assert exp_res["suggested_tool"]["risk_level"] == "C"
 
 
+@pytest.mark.asyncio
+async def test_docx_export_uses_live_llm_answer(monkeypatch):
+    monkeypatch.setattr(settings, "DEMO_MODE", False)
+    monkeypatch.setattr(settings, "MOCK_MODE", None)
+    with patch.object(
+        reasoning_gateway,
+        "_call_llm_api",
+        new=AsyncMock(return_value="Generated document content."),
+    ) as mock_llm:
+        result = await reasoning_gateway.reason(
+            session_id="test-session-docx",
+            query="Export this answer as a DOCX document",
+        )
+
+    mock_llm.assert_awaited_once()
+    assert result["suggested_tool"]["tool_name"] == "file_export"
+    assert result["suggested_tool"]["parameters"]["format"] == "docx"
+    assert result["suggested_tool"]["parameters"]["content"] == "Generated document content."
+
+
+@pytest.mark.asyncio
+async def test_docx_modification_intent_is_exact_and_approval_gated():
+    result = await reasoning_gateway.reason(
+        session_id="test-session-docx-edit",
+        query='Replace "draft text" with "final text" in lesson.docx',
+    )
+
+    assert result["suggested_tool"]["tool_name"] == "modify_file"
+    assert result["suggested_tool"]["risk_level"] == "C"
+    assert result["suggested_tool"]["parameters"] == {
+        "find_text": "draft text",
+        "replace_text": "final text",
+        "path": "lesson.docx",
+    }
+
+
 def test_pipeline_followup_answer_uses_session_history(client: TestClient):
     create_res = client.post("/api/v1/sessions", json={"user_id": "test-user"})
     assert create_res.status_code == 201

@@ -52,8 +52,8 @@ provider configuration and credential you intend to use.
 
 ## 3. Configure speech transcription
 
-The current non-demo startup validation requires `STT_PROVIDER=openai_whisper`
-and an `OPENAI_API_KEY` (or the legacy `AI_API_KEY`) for Whisper:
+For OpenAI Whisper, set `STT_PROVIDER=openai_whisper` and provide an
+`OPENAI_API_KEY` (or the legacy `AI_API_KEY`):
 
 ```dotenv
 STT_PROVIDER=openai_whisper
@@ -61,9 +61,20 @@ STT_MODEL=whisper-1
 OPENAI_API_KEY=
 ```
 
-Therefore, a non-demo deployment using Gemini or another LLM provider also
-needs the Whisper credential required by the current startup policy. Use
-`DEMO_MODE=true` with mock providers when those credentials are unavailable.
+For Groq Whisper, set `STT_PROVIDER=groq_whisper` and provide `GROQ_API_KEY`.
+The default model is `whisper-large-v3`; it can be changed with
+`GROQ_STT_MODEL`:
+
+```dotenv
+STT_PROVIDER=groq_whisper
+GROQ_STT_MODEL=whisper-large-v3
+GROQ_API_KEY=
+```
+
+The Groq adapter sends audio to
+`https://api.groq.com/openai/v1/audio/transcriptions`. A non-demo deployment
+using this provider requires the Groq credential, while OpenAI Whisper requires
+the OpenAI credential. Keep the chosen provider and credential aligned.
 
 ## 4. Validate configuration without credentials
 
@@ -75,7 +86,7 @@ python -m pytest -q tests/test_provider_backed_paths.py
 ```
 
 The tests cover the default mock configuration, mocked success responses for
-Gemini, an OpenAI-compatible chat endpoint, and Whisper; missing credentials;
+Gemini, an OpenAI-compatible chat endpoint, OpenAI Whisper, and Groq Whisper; missing credentials;
 timeouts; HTTP 401 and 429 responses; malformed JSON and response shapes; and
 the safe error/logging boundary.
 

@@ -1,6 +1,7 @@
 """Application Configuration with Startup Validation and Safe Mock Defaults."""
 
 from pathlib import Path
+import os
 from typing import List, Optional
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -27,6 +28,10 @@ class Settings(BaseSettings):
         default=True,
         description="Safe default: use deterministic demo adapters unless live providers are configured",
     )
+    VOICEBOT_LIVE_ONLY: bool = Field(
+        default=False,
+        description="Desktop launch guard that rejects demo and mock providers",
+    )
     MOCK_MODE: Optional[bool] = Field(
         default=None,
         description="Deprecated compatibility setting; when set, overrides DEMO_MODE",
@@ -46,7 +51,12 @@ class Settings(BaseSettings):
     STT_MODEL: str = "whisper-1"
     GROQ_STT_MODEL: str = "whisper-large-v3"
     NOTES_DIR: Path = Field(default_factory=lambda: Path(__file__).resolve().parents[1] / "data" / "notes")
-    WORKSPACE_ROOT: Path = Field(default_factory=lambda: Path(__file__).resolve().parents[1])
+    EXPORTS_DIR: Path = Field(default_factory=lambda: Path(__file__).resolve().parents[1] / "data" / "exports")
+    WORKSPACE_ROOT: Path = Field(
+        default_factory=lambda: Path(
+            os.environ.get("VOICEBOT_DATA_DIR", str(Path(__file__).resolve().parents[1]))
+        )
+    )
     DEBUG: bool = False
     HOST: str = "0.0.0.0"
     PORT: int = Field(default=8000, description="Server port")
@@ -102,16 +112,16 @@ class Settings(BaseSettings):
     @classmethod
     def validate_llm_provider(cls, value: str) -> str:
         normalized = value.strip().lower()
-        if normalized not in {"mock", "gemini", "openai_compatible"}:
-            raise ValueError("LLM_PROVIDER must be mock, gemini, or openai_compatible")
+        if normalized not in {"mock", "gemini", "openai_compatible", "ollama"}:
+            raise ValueError("LLM_PROVIDER must be mock, gemini, openai_compatible, or ollama")
         return normalized
 
     @field_validator("STT_PROVIDER")
     @classmethod
     def validate_stt_provider(cls, value: str) -> str:
         normalized = value.strip().lower()
-        if normalized not in {"mock", "openai_whisper", "groq_whisper"}:
-            raise ValueError("STT_PROVIDER must be mock, openai_whisper, or groq_whisper")
+        if normalized not in {"mock", "openai_whisper", "groq_whisper", "vosk"}:
+            raise ValueError("STT_PROVIDER must be mock, openai_whisper, groq_whisper, or vosk")
         return normalized
 
     @field_validator("RATE_LIMIT_PER_MINUTE")
@@ -173,9 +183,20 @@ def validate_startup_config(app_settings: Settings) -> None:
     Acceptance Criterion:
     'Invalid configuration fails at startup with a clear message; mock mode is the safe default'
     """
+    if app_settings.VOICEBOT_LIVE_ONLY and app_settings.demo_mode:
+        raise ConfigurationError(
+            "Startup Configuration Invalid: this desktop app requires DEMO_MODE=false."
+        )
+    if app_settings.VOICEBOT_LIVE_ONLY and (
+        app_settings.LLM_PROVIDER == "mock" or app_settings.STT_PROVIDER == "mock"
+    ):
+        raise ConfigurationError(
+            "Startup Configuration Invalid: this desktop app requires live LLM and transcription providers."
+        )
     if not app_settings.demo_mode:
         if (
             app_settings.MOCK_MODE is False
+            and app_settings.LLM_PROVIDER != "ollama"
             and not app_settings.AI_API_KEY
             and not app_settings.gemini_api_key
             and not app_settings.openai_compatible_api_key

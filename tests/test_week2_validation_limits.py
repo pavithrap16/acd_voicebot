@@ -65,6 +65,25 @@ def test_startup_config_validation_failure_on_missing_api_key():
     assert "MOCK_MODE is disabled, but no provider API credential was provided" in str(exc_info.value)
 
 
+def test_desktop_live_only_rejects_demo_and_mock_transcription():
+    demo = Settings(_env_file=None, VOICEBOT_LIVE_ONLY=True, DEMO_MODE=True)
+    with pytest.raises(ConfigurationError, match="requires DEMO_MODE=false"):
+        validate_startup_config(demo)
+
+    mock_stt = Settings(
+        _env_file=None,
+        VOICEBOT_LIVE_ONLY=True,
+        DEMO_MODE=False,
+        MOCK_MODE=False,
+        LLM_PROVIDER="openai_compatible",
+        OPENROUTER_API_KEY="test-only",
+        LLM_BASE_URL="https://openrouter.ai/api/v1",
+        STT_PROVIDER="mock",
+    )
+    with pytest.raises(ConfigurationError, match="requires live LLM and transcription providers"):
+        validate_startup_config(mock_stt)
+
+
 def test_startup_config_validation_invalid_port():
     """Pydantic validation catches out-of-range port."""
     with pytest.raises(ValueError):

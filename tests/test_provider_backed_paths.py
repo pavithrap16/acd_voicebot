@@ -14,15 +14,21 @@ from app.gateways.reasoning import reasoning_gateway
 from app.gateways.transcription import transcription_gateway
 
 MOCK_CREDENTIAL = "unit-test-provider-key-not-real"
-PROVIDERS = ("gemini", "openai_compatible", "openai_whisper")
+PROVIDERS = ("gemini", "openai_compatible", "openai_whisper", "groq_whisper")
 
 
 def _set_live_provider(monkeypatch, provider: str, credential: str | None = MOCK_CREDENTIAL) -> None:
     monkeypatch.setattr(settings, "DEMO_MODE", False)
     monkeypatch.setattr(settings, "MOCK_MODE", None)
-    monkeypatch.setattr(settings, "LLM_PROVIDER", provider if provider != "openai_whisper" else "gemini")
-    monkeypatch.setattr(settings, "STT_PROVIDER", "openai_whisper")
+    is_transcription_provider = provider in {"openai_whisper", "groq_whisper"}
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "gemini" if is_transcription_provider else provider)
+    monkeypatch.setattr(
+        settings,
+        "STT_PROVIDER",
+        provider if is_transcription_provider else "openai_whisper",
+    )
     monkeypatch.setattr(settings, "STT_MODEL", "whisper-test")
+    monkeypatch.setattr(settings, "GROQ_STT_MODEL", "groq-whisper-test")
     monkeypatch.setattr(settings, "LLM_MODEL", "provider-test-model")
     monkeypatch.setattr(settings, "LLM_BASE_URL", "https://provider.test/v1")
     monkeypatch.setattr(settings, "AI_API_KEY", None)
@@ -33,6 +39,8 @@ def _set_live_provider(monkeypatch, provider: str, credential: str | None = MOCK
 
     if provider == "gemini":
         monkeypatch.setattr(settings, "GEMINI_API_KEY", credential)
+    elif provider == "groq_whisper":
+        monkeypatch.setattr(settings, "GROQ_API_KEY", credential)
     elif provider in {"openai_compatible", "openai_whisper"}:
         monkeypatch.setattr(settings, "OPENAI_API_KEY", credential)
 
@@ -64,6 +72,8 @@ def _record_and_handle(
 async def _call_provider(provider: str) -> str | None:
     if provider == "openai_whisper":
         return await transcription_gateway._transcribe_openai(b"\x00\x01", "en")
+    if provider == "groq_whisper":
+        return await transcription_gateway._transcribe_groq(b"\x00\x01", "en")
     return await reasoning_gateway._call_llm_api("Explain a test-only topic.", [])
 
 
@@ -90,13 +100,22 @@ def _assert_request_auth(provider: str, request: httpx.Request) -> None:
         assert request.url == "https://provider.test/v1/chat/completions"
         assert request.headers["Authorization"] == f"Bearer {MOCK_CREDENTIAL}"
         assert MOCK_CREDENTIAL not in str(request.url)
-    else:
+    elif provider == "openai_whisper":
         assert request.url == "https://api.openai.com/v1/audio/transcriptions"
         assert request.headers["Authorization"] == f"Bearer {MOCK_CREDENTIAL}"
         assert MOCK_CREDENTIAL not in str(request.url)
         assert request.headers["Content-Type"].startswith("multipart/form-data;")
         assert b'name="model"' in request.content
         assert b"whisper-test" in request.content
+        assert b'filename="voice.wav"' in request.content
+        assert b"language" in request.content
+    else:
+        assert request.url == "https://api.groq.com/openai/v1/audio/transcriptions"
+        assert request.headers["Authorization"] == f"Bearer {MOCK_CREDENTIAL}"
+        assert MOCK_CREDENTIAL not in str(request.url)
+        assert request.headers["Content-Type"].startswith("multipart/form-data;")
+        assert b'name="model"' in request.content
+        assert b"groq-whisper-test" in request.content
         assert b'filename="voice.wav"' in request.content
         assert b"language" in request.content
 
@@ -180,6 +199,7 @@ async def test_mock_defaults_do_not_create_provider_http_clients(monkeypatch) ->
         ("gemini", "Gemini mock answer."),
         ("openai_compatible", "OpenAI-compatible mock answer."),
         ("openai_whisper", "Whisper mock transcript."),
+        ("groq_whisper", "Whisper mock transcript."),
     ),
 )
 async def test_selected_provider_sends_request_and_parses_mock_response(
@@ -201,10 +221,30 @@ async def test_selected_provider_sends_request_and_parses_mock_response(
 
 
 @pytest.mark.asyncio
+async def test_groq_provider_transcribes_recorded_audio(monkeypatch) -> None:
+    _set_live_provider(monkeypatch, "groq_whisper")
+    requests = _install_mock_transport(
+        monkeypatch,
+        lambda _request: httpx.Response(200, json={"text": "My recorded words."}),
+    )
+
+    result = await transcription_gateway.transcribe(
+        session_id="groq-transcription-test",
+        audio_bytes=b"\x00\x01",
+    )
+
+    assert result["transcript"] == "My recorded words."
+    assert result["confidence"] is None
+    assert len(requests) == 1
+    _assert_request_auth("groq_whisper", requests[0])
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("provider", "credential_name"), (
     ("gemini", "GEMINI_API_KEY"),
     ("openai_compatible", "OPENAI_API_KEY"),
     ("openai_whisper", "OPENAI_API_KEY"),
+    ("groq_whisper", "GROQ_API_KEY"),
 ))
 async def test_missing_provider_credential_fails_before_http_request(
     monkeypatch,
@@ -310,6 +350,7 @@ async def test_provider_timeouts_have_clear_retryable_error(monkeypatch, provide
         ("gemini", {"candidates": ["not-an-object"]}),
         ("openai_compatible", {"choices": [{"message": ["not-an-object"]}]}),
         ("openai_whisper", {"text": {"unexpected": "object"}}),
+        ("groq_whisper", {"text": {"unexpected": "object"}}),
     ),
 )
 async def test_malformed_provider_responses_become_safe_domain_errors(
@@ -408,4 +449,19 @@ def test_startup_rejects_live_whisper_without_openai_key() -> None:
     )
 
     with pytest.raises(ConfigurationError, match="OPENAI_API_KEY is required"):
+        validate_startup_config(missing_key)
+
+
+def test_startup_rejects_live_groq_whisper_without_groq_key() -> None:
+    missing_key = Settings(
+        _env_file=None,
+        DEMO_MODE=False,
+        MOCK_MODE=None,
+        LLM_PROVIDER="gemini",
+        GEMINI_API_KEY=MOCK_CREDENTIAL,
+        STT_PROVIDER="groq_whisper",
+        GROQ_API_KEY=None,
+    )
+
+    with pytest.raises(ConfigurationError, match="GROQ_API_KEY is required"):
         validate_startup_config(missing_key)

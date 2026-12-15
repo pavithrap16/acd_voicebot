@@ -3,14 +3,25 @@
 Provides a unified interface to the Workflow and Policy Subsystem:
 - Risk-based tool policy evaluation (Levels A, B, C, D)
 - Human approval gate enforcement for sensitive operations
-- Tool dispatch and execution tracking against mock execution engine
+- Demo simulation and scoped live local-tool execution
 """
 
 import asyncio
+from hashlib import sha256
+from io import BytesIO
+import os
 import re
 from pathlib import Path, PureWindowsPath
-from typing import Dict, Any, Optional
+from tempfile import NamedTemporaryFile
+from typing import Dict, Any, Iterator, Optional, Tuple
 import uuid
+from zipfile import BadZipFile
+
+from docx import Document
+from docx.document import Document as DocxDocument
+from docx.opc.exceptions import PackageNotFoundError
+from docx.text.paragraph import Paragraph
+from docx.text.run import Run
 
 from app.config import settings
 from app.core.errors import AppException, BadRequestError, ConflictError, NotFoundError
@@ -23,6 +34,9 @@ MAX_NOTE_BYTES = 10 * 1024
 MAX_SEARCH_FILES = 500
 MAX_SEARCH_RESULTS = 20
 MAX_TEXT_FILE_BYTES = 256 * 1024
+MAX_DOCX_BYTES = 5 * 1024 * 1024
+MAX_TOOL_TEXT_BYTES = 256 * 1024
+MAX_APPROVAL_PREVIEW_CHARS = 2000
 SEARCHABLE_SUFFIXES = {".css", ".html", ".js", ".json", ".md", ".py", ".toml", ".ts", ".tsx", ".txt", ".yaml", ".yml"}
 IGNORED_SEARCH_DIRECTORIES = {".git", ".venv", "data", "dist", "node_modules", "__pycache__"}
 
@@ -64,14 +78,6 @@ class WorkflowGateway:
                 message_safe_for_user=f"Tool '{tool_name}' is not in the permitted tool allowlist.",
                 details={"field": "tool_name"},
             )
-        if not settings.demo_mode and tool_name in {"file_export", "modify_file"}:
-            raise BadRequestError(
-                message_safe_for_user=(
-                    f"Tool '{tool_name}' is disabled outside demo mode. "
-                    "Only approved note saving and read-only search are enabled."
-                ),
-                details={"field": "tool_name"},
-            )
         if tool_policy and RISK_ORDER[risk] < RISK_ORDER[tool_policy["minimum_risk"]]:
             risk = tool_policy["minimum_risk"]
         requires_approval = risk in {"C", "D"}
@@ -92,6 +98,10 @@ class WorkflowGateway:
         """Executes tool if policy permits, or holds at Human Approval Gate if risk is C or D."""
         if tool_name == "save_note":
             parameters = self._prepare_note(parameters)
+        elif not settings.demo_mode and tool_name == "file_export":
+            parameters = self._prepare_export(parameters)
+        elif not settings.demo_mode and tool_name == "modify_file":
+            parameters = self._prepare_file_modification(parameters)
         policy = self.evaluate_risk(risk_level, tool_name)
 
         if policy["requires_approval"]:
@@ -115,14 +125,21 @@ class WorkflowGateway:
             operation_summary = tool_policy["label"]
             if tool_name == "file_export":
                 output_format = parameters.get("format")
-                if isinstance(output_format, str) and output_format.strip():
-                    operation_summary = f"Export file as {output_format.strip().upper()}"
+                operation_summary = (
+                    "Export DOCX document"
+                    if output_format == "docx"
+                    else f"Export file as {output_format.strip().upper()}"
+                    if isinstance(output_format, str) and output_format.strip()
+                    else "Export file"
+                )
             elif tool_name == "save_note":
                 title = parameters.get("title")
                 if isinstance(title, str) and title.strip():
                     operation_summary = f"Save note: {title.strip()[:80]}"
                 else:
                     operation_summary = "Save note"
+            elif tool_name == "modify_file":
+                operation_summary = "Modify DOCX document"
 
             action_id = f"act-{uuid.uuid4().hex[:8]}"
             workflow_id = f"workflow-{session_id}"
@@ -142,6 +159,8 @@ class WorkflowGateway:
             }
             if tool_name == "save_note":
                 approval_record["preview"] = parameters["content"]
+            elif "_preview" in parameters:
+                approval_record["preview"] = parameters["_preview"]
             self._pending_approvals[action_id] = approval_record
 
             logger.warning(
@@ -162,7 +181,11 @@ class WorkflowGateway:
                 "correlation_id": correlation_id,
                 "approval_required": True,
                 "message": f"Action '{tool_name}' requires explicit human approval before execution.",
-                **({"preview": parameters["content"]} if tool_name == "save_note" else {}),
+                **(
+                    {"preview": approval_record["preview"]}
+                    if "preview" in approval_record
+                    else {}
+                ),
             }
 
         # Auto-execute for Risk Level A & B
@@ -217,6 +240,10 @@ class WorkflowGateway:
             result = await self._search_session_context(session_id, parameters)
         elif tool_name == "search_files":
             result = await asyncio.to_thread(self._search_workspace_files, parameters)
+        elif tool_name == "file_export":
+            result = await asyncio.to_thread(self._write_docx_export, parameters)
+        elif tool_name == "modify_file":
+            result = await asyncio.to_thread(self._apply_docx_modification, parameters)
         else:
             raise BadRequestError(
                 message_safe_for_user=f"Tool '{tool_name}' has no live execution handler.",
@@ -406,6 +433,293 @@ class WorkflowGateway:
             "output": "Note saved.",
             "filename": filename,
             "bytes_written": len(content_bytes),
+            "simulated": False,
+        }
+
+    @staticmethod
+    def _prepare_export(parameters: Dict[str, Any]) -> Dict[str, Any]:
+        export_format = parameters.get("format")
+        content = parameters.get("content")
+        if export_format != "docx":
+            raise BadRequestError(
+                message_safe_for_user="Live export currently supports DOCX documents only.",
+                details={"field": "parameters.format", "allowed_values": ["docx"]},
+            )
+        if not isinstance(content, str) or not content.strip():
+            raise BadRequestError(
+                message_safe_for_user="Non-empty document content is required for export.",
+                details={"field": "parameters.content"},
+            )
+        if len(content.encode("utf-8")) > MAX_TOOL_TEXT_BYTES:
+            raise BadRequestError(
+                message_safe_for_user="The document content is too large to export.",
+                details={"field": "parameters.content", "max_bytes": MAX_TOOL_TEXT_BYTES},
+            )
+
+        filename = parameters.get("filename")
+        if filename is None:
+            filename = f"answer-{uuid.uuid4().hex[:12]}.docx"
+        if not isinstance(filename, str) or not WorkflowGateway._is_docx_basename(filename):
+            raise BadRequestError(
+                message_safe_for_user="An export filename must be a DOCX basename without a path.",
+                details={"field": "parameters.filename"},
+            )
+        title = parameters.get("title") or ""
+        if not isinstance(title, str) or len(title) > 160:
+            raise BadRequestError(
+                message_safe_for_user="The document title must be text no longer than 160 characters.",
+                details={"field": "parameters.title"},
+            )
+
+        return {
+            "format": "docx",
+            "filename": filename,
+            "title": title,
+            "content": content,
+            "_preview": content[:MAX_APPROVAL_PREVIEW_CHARS],
+        }
+
+    @staticmethod
+    def _is_docx_basename(value: str) -> bool:
+        return (
+            bool(value)
+            and value not in {".", ".."}
+            and ".." not in value
+            and "/" not in value
+            and "\\" not in value
+            and not Path(value).is_absolute()
+            and not PureWindowsPath(value).is_absolute()
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,119}\.docx", value, re.IGNORECASE)
+        )
+
+    @staticmethod
+    def _prepare_file_modification(parameters: Dict[str, Any]) -> Dict[str, Any]:
+        target = WorkflowGateway._resolve_workspace_docx(parameters.get("path"))
+        find_text = parameters.get("find_text")
+        replace_text = parameters.get("replace_text")
+        if not isinstance(find_text, str) or not find_text.strip():
+            raise BadRequestError(
+                message_safe_for_user="The exact text to replace is required.",
+                details={"field": "parameters.find_text"},
+            )
+        if not isinstance(replace_text, str) or not replace_text.strip():
+            raise BadRequestError(
+                message_safe_for_user="Replacement text must be non-empty; deletions are not supported.",
+                details={"field": "parameters.replace_text"},
+            )
+        if max(len(find_text.encode("utf-8")), len(replace_text.encode("utf-8"))) > MAX_TOOL_TEXT_BYTES:
+            raise BadRequestError(
+                message_safe_for_user="The requested text change is too large.",
+                details={"max_bytes": MAX_TOOL_TEXT_BYTES},
+            )
+
+        original_bytes = WorkflowGateway._read_docx_bytes(target)
+        document = WorkflowGateway._load_docx(original_bytes)
+        paragraph, run = WorkflowGateway._locate_docx_text(document, find_text)
+        preview = (
+            f"File: {target.relative_to(Path(settings.WORKSPACE_ROOT).expanduser().resolve()).as_posix()}\n"
+            f"Before: {paragraph.text[:900]}\n"
+            f"After: {paragraph.text.replace(find_text, replace_text, 1)[:900]}"
+        )
+        return {
+            "path": str(target.relative_to(Path(settings.WORKSPACE_ROOT).expanduser().resolve())),
+            "find_text": find_text,
+            "replace_text": replace_text,
+            "_expected_sha256": sha256(original_bytes).hexdigest(),
+            "_preview": preview[:MAX_APPROVAL_PREVIEW_CHARS],
+        }
+
+    @staticmethod
+    def _resolve_workspace_docx(path_value: Any) -> Path:
+        if not isinstance(path_value, str) or not path_value.strip() or len(path_value) > 500:
+            raise BadRequestError(
+                message_safe_for_user="A workspace-relative DOCX path is required.",
+                details={"field": "parameters.path"},
+            )
+        relative = Path(path_value)
+        windows_relative = PureWindowsPath(path_value)
+        if (
+            relative.is_absolute()
+            or windows_relative.is_absolute()
+            or ".." in relative.parts
+            or ".." in windows_relative.parts
+            or relative.suffix.lower() != ".docx"
+        ):
+            raise BadRequestError(
+                message_safe_for_user="The document path must be a DOCX file inside the configured workspace.",
+                details={"field": "parameters.path"},
+            )
+
+        root = Path(settings.WORKSPACE_ROOT).expanduser().resolve()
+        target = root / relative
+        current = root
+        for part in relative.parts:
+            if part in {"", "."}:
+                continue
+            current = current / part
+            if current.is_symlink():
+                raise BadRequestError(
+                    message_safe_for_user="Symbolic links are not allowed for document access.",
+                    details={"field": "parameters.path"},
+                )
+        try:
+            resolved = target.resolve(strict=True)
+            resolved.relative_to(root)
+        except (OSError, ValueError) as exc:
+            raise BadRequestError(
+                message_safe_for_user="The document must exist inside the configured workspace.",
+                details={"field": "parameters.path"},
+            ) from exc
+        if not resolved.is_file():
+            raise BadRequestError(
+                message_safe_for_user="The requested DOCX file is unavailable.",
+                details={"field": "parameters.path"},
+            )
+        return resolved
+
+    @staticmethod
+    def _read_docx_bytes(path: Path) -> bytes:
+        if path.stat().st_size > MAX_DOCX_BYTES:
+            raise BadRequestError(
+                message_safe_for_user="The DOCX file is too large to process.",
+                details={"max_bytes": MAX_DOCX_BYTES},
+            )
+        return path.read_bytes()
+
+    @staticmethod
+    def _load_docx(content: bytes) -> DocxDocument:
+        try:
+            return Document(BytesIO(content))
+        except (BadZipFile, KeyError, PackageNotFoundError, ValueError) as exc:
+            raise BadRequestError(
+                message_safe_for_user="The selected file is not a valid DOCX document.",
+                details={"field": "parameters.path"},
+            ) from exc
+
+    @staticmethod
+    def _locate_docx_text(document: DocxDocument, find_text: str) -> Tuple[Paragraph, Run]:
+        paragraphs = []
+        total_matches = 0
+        for paragraph in WorkflowGateway._iter_docx_paragraphs(document):
+            count = paragraph.text.count(find_text)
+            if count:
+                paragraphs.append(paragraph)
+                total_matches += count
+        if total_matches != 1:
+            raise BadRequestError(
+                message_safe_for_user=(
+                    "The exact text must occur once in a document paragraph before it can be changed."
+                ),
+                details={"field": "parameters.find_text", "matches": total_matches},
+            )
+        paragraph = paragraphs[0]
+        for run in paragraph.runs:
+            if find_text in run.text:
+                return paragraph, run
+        raise BadRequestError(
+            message_safe_for_user="The exact text spans Word formatting runs and cannot be safely changed.",
+            details={"field": "parameters.find_text"},
+        )
+
+    @staticmethod
+    def _iter_docx_paragraphs(document: DocxDocument) -> Iterator[Paragraph]:
+        yield from document.paragraphs
+        seen_cells = set()
+
+        def table_paragraphs(tables) -> Iterator[Paragraph]:
+            for table in tables:
+                for row in table.rows:
+                    for cell in row.cells:
+                        cell_identity = id(cell._tc)
+                        if cell_identity in seen_cells:
+                            continue
+                        seen_cells.add(cell_identity)
+                        yield from cell.paragraphs
+                        yield from table_paragraphs(cell.tables)
+
+        yield from table_paragraphs(document.tables)
+
+    @staticmethod
+    def _write_docx_export(parameters: Dict[str, Any]) -> Dict[str, Any]:
+        exports_dir = Path(settings.EXPORTS_DIR).expanduser().resolve()
+        exports_dir.mkdir(parents=True, exist_ok=True)
+        filename = parameters["filename"]
+        target = (exports_dir / filename).resolve()
+        if target.parent != exports_dir:
+            raise BadRequestError(
+                message_safe_for_user="The export path is outside the configured exports directory.",
+                details={"field": "parameters.filename"},
+            )
+
+        document = Document()
+        title = parameters.get("title")
+        if title:
+            document.add_heading(title, level=1)
+        for line in parameters["content"].splitlines() or [parameters["content"]]:
+            document.add_paragraph(line)
+        content = BytesIO()
+        document.save(content)
+        try:
+            with target.open("xb") as export_file:
+                export_file.write(content.getvalue())
+        except FileExistsError as exc:
+            raise ConflictError(
+                message_safe_for_user="An export with that filename already exists; no file was overwritten.",
+                details={"filename": filename},
+            ) from exc
+        except OSError:
+            if target.exists():
+                target.unlink()
+            raise
+        return {
+            "output": f"DOCX document exported to {target}",
+            "filename": filename,
+            "path": str(target),
+            "bytes_written": len(content.getvalue()),
+            "simulated": False,
+        }
+
+    @staticmethod
+    def _apply_docx_modification(parameters: Dict[str, Any]) -> Dict[str, Any]:
+        target = WorkflowGateway._resolve_workspace_docx(parameters["path"])
+        original_bytes = WorkflowGateway._read_docx_bytes(target)
+        if sha256(original_bytes).hexdigest() != parameters["_expected_sha256"]:
+            raise ConflictError(
+                message_safe_for_user="The document changed after preview; review the change again before approving.",
+                details={"path": parameters["path"]},
+            )
+
+        document = WorkflowGateway._load_docx(original_bytes)
+        _, run = WorkflowGateway._locate_docx_text(document, parameters["find_text"])
+        run.text = run.text.replace(parameters["find_text"], parameters["replace_text"], 1)
+        updated = BytesIO()
+        document.save(updated)
+
+        temporary_path: Optional[Path] = None
+        try:
+            with NamedTemporaryFile(
+                mode="wb",
+                prefix=f".{target.name}.",
+                suffix=".tmp",
+                dir=target.parent,
+                delete=False,
+            ) as temporary_file:
+                temporary_path = Path(temporary_file.name)
+                temporary_file.write(updated.getvalue())
+            current_bytes = WorkflowGateway._read_docx_bytes(target)
+            if sha256(current_bytes).hexdigest() != parameters["_expected_sha256"]:
+                raise ConflictError(
+                    message_safe_for_user="The document changed while applying the approved edit.",
+                    details={"path": parameters["path"]},
+                )
+            os.replace(temporary_path, target)
+            temporary_path = None
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
+        return {
+            "output": "DOCX document updated.",
+            "path": parameters["path"],
             "simulated": False,
         }
 

@@ -2,10 +2,15 @@
 
 Provides a unified interface to the Speech-to-Text (STT) Subsystem:
 - Translates audio buffers into partial and final transcripts
+- Supports local offline Vosk speech recognition as well as Whisper APIs
 - Computes word confidence metrics and speech latency
 """
 
+import asyncio
 import io
+import json
+import os
+from pathlib import Path
 import time
 import wave
 from typing import Dict, Any, Optional
@@ -25,6 +30,7 @@ class TranscriptionGateway:
 
     def __init__(self):
         self._is_active = True
+        self._vosk_model = None
         self._default_phrases = [
             "Summarize the key points from the active lecture slide.",
             "Can you explain the mathematical derivation shown on the screen?",
@@ -52,6 +58,20 @@ class TranscriptionGateway:
             transcript_text = self._default_phrases[self._phrase_index % len(self._default_phrases)]
             self._phrase_index += 1
             confidence = 0.985
+        elif settings.STT_PROVIDER == "vosk":
+            if not audio_bytes:
+                raise BadRequestError(
+                    message_safe_for_user="Audio is required for live transcription.",
+                    details={"field": "audio_base64"},
+                )
+            transcript_text = await self._transcribe_vosk(audio_bytes)
+        elif settings.STT_PROVIDER == "groq_whisper":
+            if not audio_bytes:
+                raise BadRequestError(
+                    message_safe_for_user="Audio is required for live transcription.",
+                    details={"field": "audio_base64"},
+                )
+            transcript_text = await self._transcribe_groq(audio_bytes, language)
         else:
             if not audio_bytes:
                 raise BadRequestError(
@@ -79,10 +99,104 @@ class TranscriptionGateway:
             "words_count": words_count,
         }
 
+    def _get_vosk_model(self):
+        if self._vosk_model is not None:
+            return self._vosk_model
+
+        from vosk import Model, SetLogLevel
+        from app.wake_listener import _ensure_model
+
+        model_directory = Path(
+            os.environ.get(
+                "VOICEBOT_WAKE_MODEL_DIR",
+                str(Path.home() / "AppData" / "Roaming" / "VoiceBot" / "WakeModel"),
+            )
+        )
+        model_path = _ensure_model(model_directory)
+        SetLogLevel(-1)
+        self._vosk_model = Model(str(model_path))
+        return self._vosk_model
+
+    def _run_vosk_recognition(self, audio_bytes: bytes) -> str:
+        from vosk import KaldiRecognizer
+
+        model = self._get_vosk_model()
+        recognizer = KaldiRecognizer(model, 16_000)
+        parts: list[str] = []
+        chunk_size = 4000
+        for offset in range(0, len(audio_bytes), chunk_size):
+            chunk = audio_bytes[offset : offset + chunk_size]
+            if recognizer.AcceptWaveform(chunk):
+                segment = json.loads(recognizer.Result()).get("text", "").strip()
+                if segment:
+                    parts.append(segment)
+        final_segment = json.loads(recognizer.FinalResult()).get("text", "").strip()
+        if final_segment:
+            parts.append(final_segment)
+        return " ".join(parts).strip()
+
+    async def _transcribe_vosk(self, audio_bytes: bytes) -> str:
+        if not audio_bytes or len(audio_bytes) % 2:
+            raise BadRequestError(
+                message_safe_for_user="Audio must be non-empty 16-bit PCM data.",
+                details={"field": "audio_base64"},
+            )
+        if len(audio_bytes) > MAX_AUDIO_BYTES:
+            raise BadRequestError(
+                message_safe_for_user="Audio must not exceed the 20-second recording limit.",
+                details={"field": "audio_base64", "max_bytes": MAX_AUDIO_BYTES},
+            )
+        try:
+            transcript = await asyncio.to_thread(self._run_vosk_recognition, audio_bytes)
+        except Exception as exc:
+            logger.warning(
+                f"[TranscriptionGateway] Local Vosk recognition failed (error={type(exc).__name__})"
+            )
+            raise UpstreamServiceError("vosk") from None
+
+        if not transcript:
+            raise BadRequestError(
+                message_safe_for_user="No speech was detected in the recording. Please speak clearly and try again.",
+                details={"field": "audio_base64"},
+            )
+        return transcript
+
     async def _transcribe_openai(
         self,
         audio_bytes: bytes,
         language: Optional[str],
+    ) -> str:
+        return await self._transcribe_with_provider(
+            audio_bytes=audio_bytes,
+            language=language,
+            provider="openai_whisper",
+            api_key=settings.OPENAI_API_KEY or settings.AI_API_KEY,
+            base_url="https://api.openai.com/v1",
+            model=settings.STT_MODEL,
+        )
+
+    async def _transcribe_groq(
+        self,
+        audio_bytes: bytes,
+        language: Optional[str],
+    ) -> str:
+        return await self._transcribe_with_provider(
+            audio_bytes=audio_bytes,
+            language=language,
+            provider="groq_whisper",
+            api_key=settings.GROQ_API_KEY,
+            base_url="https://api.groq.com/openai/v1",
+            model=settings.GROQ_STT_MODEL,
+        )
+
+    async def _transcribe_with_provider(
+        self,
+        audio_bytes: bytes,
+        language: Optional[str],
+        provider: str,
+        api_key: Optional[str],
+        base_url: str,
+        model: str,
     ) -> str:
         if not audio_bytes or len(audio_bytes) % 2:
             raise BadRequestError(
@@ -94,10 +208,9 @@ class TranscriptionGateway:
                 message_safe_for_user="Audio must not exceed the 20-second recording limit.",
                 details={"field": "audio_base64", "max_bytes": MAX_AUDIO_BYTES},
             )
-        api_key = settings.OPENAI_API_KEY or settings.AI_API_KEY
         if not api_key or not api_key.strip():
             raise UpstreamServiceError(
-                "openai_whisper",
+                provider,
                 failure_kind="missing_credentials",
             )
 
@@ -108,13 +221,13 @@ class TranscriptionGateway:
             wav_file.setframerate(16_000)
             wav_file.writeframes(audio_bytes)
 
-        form_data = {"model": settings.STT_MODEL, "response_format": "json"}
+        form_data = {"model": model, "response_format": "json"}
         if language:
             form_data["language"] = language
         try:
             async with httpx.AsyncClient(timeout=45.0) as client:
                 response = await client.post(
-                    "https://api.openai.com/v1/audio/transcriptions",
+                    f"{base_url.rstrip('/')}/audio/transcriptions",
                     headers={"Authorization": f"Bearer {api_key.strip()}"},
                     data=form_data,
                     files={"file": ("voice.wav", wav_buffer.getvalue(), "audio/wav")},
@@ -125,11 +238,11 @@ class TranscriptionGateway:
                 "[TranscriptionGateway] Whisper request failed "
                 f"(status={exc.response.status_code})"
             )
-            raise UpstreamServiceError("openai_whisper", exc.response.status_code) from None
+            raise UpstreamServiceError(provider, exc.response.status_code) from None
         except httpx.TimeoutException:
             logger.warning("[TranscriptionGateway] Whisper request timed out")
             raise UpstreamServiceError(
-                "openai_whisper",
+                provider,
                 failure_kind="timeout",
             ) from None
         except httpx.RequestError as exc:
@@ -137,20 +250,20 @@ class TranscriptionGateway:
                 "[TranscriptionGateway] Whisper request failed "
                 f"(error={type(exc).__name__})"
             )
-            raise UpstreamServiceError("openai_whisper") from None
+            raise UpstreamServiceError(provider) from None
 
         try:
             data = response.json()
         except ValueError:
             raise UpstreamServiceError(
-                "openai_whisper",
+                provider,
                 response.status_code,
                 failure_kind="malformed_response",
             ) from None
         transcript = data.get("text") if isinstance(data, dict) else None
         if not isinstance(transcript, str) or not transcript.strip():
             raise UpstreamServiceError(
-                "openai_whisper",
+                provider,
                 response.status_code,
                 failure_kind="malformed_response",
             )
@@ -162,7 +275,19 @@ class TranscriptionGateway:
             "status": "healthy" if self._is_active else "unhealthy",
             "module": "transcription",
             "ready": self._is_active,
-            "model": "demo-transcription" if settings.demo_mode else settings.STT_MODEL,
+            "model": (
+                "demo-transcription"
+                if settings.demo_mode
+                else (
+                    "vosk-model-small-en-us-0.15"
+                    if settings.STT_PROVIDER == "vosk"
+                    else (
+                        settings.GROQ_STT_MODEL
+                        if settings.STT_PROVIDER == "groq_whisper"
+                        else settings.STT_MODEL
+                    )
+                )
+            ),
             "provider": "mock" if settings.demo_mode else settings.STT_PROVIDER,
             "language": "en",
         }

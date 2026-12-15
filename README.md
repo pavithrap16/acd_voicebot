@@ -200,7 +200,7 @@ Test suite breakdown:
 ## 6. Known Limitations
 
 1. **In-Memory Session Store**: Sessions, events, and idempotency keys live in process memory (`InMemorySessionRepository`) and clear on server restart.
-2. **Demo adapters by default**: STT, LLM reasoning, and tool results are simulated under `DEMO_MODE=true`. Live LLM providers and OpenAI Whisper require explicit provider settings and credentials. Credentials belong in the local `.env`, never in source control.
+2. **Demo adapters by default**: STT, LLM reasoning, and tool results are simulated under `DEMO_MODE=true`. Live LLM providers, OpenAI Whisper, and Groq Whisper require explicit provider settings and credentials. Credentials belong in the local `.env`, never in source control.
 3. **Single-Process Rate Limiting**: `SlidingWindowRateLimiter` uses in-memory per-process tracking; horizontal scaling across multiple workers requires an external Redis backend.
 4. **Localhost Authorization Model**: Designed for desktop loopback (`127.0.0.1`, `localhost`, `::1`, `testclient`) or `X-Local-Auth-Token`; multi-user remote deployments should layer OAuth/JWT ahead of the gateway.
 

@@ -218,6 +218,7 @@ class UpstreamServiceError(AppException):
                     "(or legacy AI_API_KEY)"
                 ),
                 "openai_whisper": "OPENAI_API_KEY (or legacy AI_API_KEY)",
+                "groq_whisper": "GROQ_API_KEY",
             }
             safe_message = (
                 "No credential is configured for the selected provider. Set "

@@ -152,6 +152,23 @@ def _classify_tool_intent(
             {},
             "Delete actions are not supported.",
         )
+    modification = re.search(
+        r'\breplace\s+["“](.+?)["”]\s+with\s+["“](.+?)["”]\s+in\s+(.+?\.docx)\s*$',
+        query,
+        re.IGNORECASE | re.DOTALL,
+    )
+    if modification:
+        return (
+            True,
+            "modify_file",
+            "C",
+            {
+                "find_text": modification.group(1),
+                "replace_text": modification.group(2),
+                "path": modification.group(3).strip(),
+            },
+            "User requested an exact DOCX text replacement; requires explicit Risk Level C approval.",
+        )
     if re.search(r"\b(?:save|write)\b.*\bnote\b", lower_q):
         explicit_content = re.search(
             r"\b(?:save|write)\s+(?:this\s+)?note\s*[:\-]\s*(.+)$",
@@ -169,12 +186,25 @@ def _classify_tool_intent(
             "User requested note creation; requires explicit Risk Level C approval.",
         )
     if "export" in lower_q:
+        wants_pdf = bool(re.search(r"\bpdf\b", lower_q))
+        wants_transcript = bool(
+            re.search(r"\b(?:transcript(?:ion)?|conversation|session|history)\b", lower_q)
+        )
+        export_as_docx = not wants_pdf and (
+            bool(re.search(r"\b(?:docx|word(?:\s+document)?)\b", lower_q))
+            or wants_transcript
+            or not settings.demo_mode
+        )
+        title = "Session Transcription" if wants_transcript else "Assistant answer"
         return (
             True,
             "file_export",
             "C",
-            {"format": "pdf", "filename": "lecture_notes.pdf"},
-            "User requested an export; demo-only because export is not an allowed live side effect.",
+            {
+                "format": "docx" if export_as_docx else "pdf",
+                **({"title": title} if export_as_docx else {"filename": "lecture_notes.pdf"}),
+            },
+            "User requested a document export; live DOCX export requires explicit Risk Level C approval.",
         )
     if "explain" in lower_q or "summarize" in lower_q or "what" in lower_q:
         return (
@@ -452,6 +482,8 @@ class ReasoningGateway:
         """Uses only the explicitly selected provider and its configured credential."""
         if settings.demo_mode or settings.LLM_PROVIDER == "mock":
             return None, "mock"
+        if settings.LLM_PROVIDER == "ollama":
+            return None, "ollama"
         if settings.LLM_PROVIDER == "gemini":
             key = settings.gemini_api_key
         else:
@@ -572,12 +604,16 @@ class ReasoningGateway:
         messages = [{"role": "system", "content": system_prompt}]
         messages.extend(turns[-6:])
         messages.append({"role": "user", "content": query})
-        model = settings.LLM_MODEL or (
-            "gemini-2.0-flash" if provider == "gemini" else "gpt-4o-mini"
-        )
+        if provider == "ollama":
+            model = settings.LLM_MODEL or (await self._discover_ollama_model()) or "qwen2.5:3b"
+        else:
+            model = settings.LLM_MODEL or (
+                "gemini-2.0-flash" if provider == "gemini" else "gpt-4o-mini"
+            )
 
+        timeout_seconds = 60.0 if provider == "ollama" else 20.0
         try:
-            async with httpx.AsyncClient(timeout=20.0) as client:
+            async with httpx.AsyncClient(timeout=timeout_seconds) as client:
                 if provider == "gemini":
                     history_text = "\n".join(
                         f"{turn['role'].capitalize()}: {turn['content']}" for turn in turns[-6:]
@@ -592,6 +628,17 @@ class ReasoningGateway:
                         f"{model}:generateContent",
                         headers={"x-goog-api-key": api_key},
                         json={"contents": [{"parts": [{"text": prompt_text}]}]},
+                    )
+                elif provider == "ollama":
+                    raw_base = (
+                        settings.LLM_BASE_URL
+                        or os.getenv("OLLAMA_URL")
+                        or "http://127.0.0.1:11434"
+                    ).rstrip("/")
+                    base_url = raw_base if raw_base.endswith("/v1") else f"{raw_base}/v1"
+                    response = await client.post(
+                        f"{base_url}/chat/completions",
+                        json={"model": model, "messages": messages, "temperature": 0.2},
                     )
                 else:
                     base_url = (settings.LLM_BASE_URL or "https://api.openai.com/v1").rstrip("/")
@@ -679,7 +726,33 @@ class ReasoningGateway:
             answer_body = "What would you like me to help you with?"
         # 3. File export/save/delete actions (Risk Level C)
         elif tool_name == "file_export":
-            answer_body = _answer_locally_fallback(effective_query)
+            wants_transcript = bool(
+                re.search(
+                    r"\b(?:transcript(?:ion)?|conversation|session|history)\b",
+                    effective_query,
+                    re.IGNORECASE,
+                )
+            )
+            if parameters.get("format") == "docx" and wants_transcript and turns:
+                transcript_lines = []
+                for turn in turns:
+                    content = (turn.get("content") or "").strip()
+                    if not content:
+                        continue
+                    role_label = "User" if turn.get("role") == "user" else "Assistant"
+                    transcript_lines.append(f"{role_label}: {content}")
+                parameters["title"] = "Session Transcription"
+                parameters["content"] = "\n\n".join(transcript_lines)
+                answer_body = (
+                    f"Prepared a DOCX export containing {len(transcript_lines)} "
+                    "session transcription entries. Approve the action to save the file."
+                )
+            else:
+                answer_body = (
+                    await self._call_llm_api(effective_query, turns)
+                    if not settings.demo_mode
+                    else _answer_locally_fallback(effective_query)
+                )
         elif tool_name == "save_note" and parameters.get("content"):
             answer_body = parameters["content"]
         else:
@@ -697,6 +770,12 @@ class ReasoningGateway:
             answer_body = _answer_locally_fallback(effective_query)
 
         if tool_name == "save_note" and not parameters.get("content"):
+            parameters["content"] = answer_body.removeprefix(ANSWER_PREFIX).strip()
+        if (
+            tool_name == "file_export"
+            and parameters.get("format") == "docx"
+            and not parameters.get("content")
+        ):
             parameters["content"] = answer_body.removeprefix(ANSWER_PREFIX).strip()
 
         if prefix_note and not answer_body.startswith(prefix_note):
@@ -736,7 +815,12 @@ class ReasoningGateway:
         active_model = (
             "demo-reasoning-engine"
             if settings.demo_mode
-            else settings.LLM_MODEL or ("gemini-2.0-flash" if provider == "gemini" else "gpt-4o-mini")
+            else settings.LLM_MODEL
+            or (
+                "qwen2.5:3b"
+                if provider == "ollama"
+                else ("gemini-2.0-flash" if provider == "gemini" else "gpt-4o-mini")
+            )
         )
 
         return {

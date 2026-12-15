@@ -2,6 +2,7 @@
 
 from unittest.mock import AsyncMock
 
+from docx import Document
 from fastapi.testclient import TestClient
 
 from app.config import settings
@@ -118,6 +119,20 @@ def _enable_live_note_writer(monkeypatch, notes_dir) -> None:
     monkeypatch.setattr(settings, "NOTES_DIR", notes_dir)
 
 
+def _enable_live_file_tools(monkeypatch, workspace, exports) -> None:
+    monkeypatch.setattr(settings, "DEMO_MODE", False)
+    monkeypatch.setattr(settings, "MOCK_MODE", None)
+    monkeypatch.setattr(settings, "WORKSPACE_ROOT", workspace)
+    monkeypatch.setattr(settings, "EXPORTS_DIR", exports)
+
+
+def _create_active_session(client: TestClient) -> str:
+    session_response = client.post("/api/v1/sessions", json={})
+    session_id = session_response.json()["session_id"]
+    client.post(f"/api/v1/sessions/{session_id}/resume", json={})
+    return session_id
+
+
 def test_approved_save_note_writes_only_after_approval(
     client: TestClient, monkeypatch, tmp_path
 ) -> None:
@@ -178,5 +193,217 @@ def test_save_note_rejects_unsafe_filename_and_oversized_content(
             },
         )
         assert response.status_code == 400
+
+
+def test_approved_docx_export_writes_only_after_approval(
+    client: TestClient, monkeypatch, tmp_path
+) -> None:
+    exports = tmp_path / "Exports"
+    _enable_live_file_tools(monkeypatch, tmp_path / "workspace", exports)
+    session_id = _create_active_session(client)
+
+    pending = client.post(
+        "/api/v1/tools/execute",
+        json={
+            "session_id": session_id,
+            "tool_name": "file_export",
+            "parameters": {
+                "format": "docx",
+                "filename": "answer.docx",
+                "title": "Generated answer",
+                "content": "The live answer is ready.",
+            },
+            "risk_level": "C",
+        },
+    )
+    assert pending.status_code == 200
+    assert pending.json()["status"] == "pending_approval"
+    approval = pending.json()["result"]
+    assert approval["preview"] == "The live answer is ready."
+    assert not exports.exists()
+
+    approved = client.post(
+        "/api/v1/approvals",
+        json={
+            "session_id": session_id,
+            "action_id": approval["action_id"],
+            "approved": True,
+        },
+    )
+    assert approved.status_code == 200
+    result = approved.json()
+    assert result["status"] == "approved_and_executed"
+    assert result["result"]["simulated"] is False
+    exported = Document(exports / "answer.docx")
+    assert [paragraph.text for paragraph in exported.paragraphs] == [
+        "Generated answer",
+        "The live answer is ready.",
+    ]
+
+
+def test_rejected_docx_export_creates_no_file(
+    client: TestClient, monkeypatch, tmp_path
+) -> None:
+    exports = tmp_path / "Exports"
+    _enable_live_file_tools(monkeypatch, tmp_path / "workspace", exports)
+    session_id = _create_active_session(client)
+    pending = client.post(
+        "/api/v1/tools/execute",
+        json={
+            "session_id": session_id,
+            "tool_name": "file_export",
+            "parameters": {"format": "docx", "content": "Do not export this."},
+            "risk_level": "C",
+        },
+    )
+    approval = pending.json()["result"]
+
+    rejected = client.post(
+        "/api/v1/approvals",
+        json={
+            "session_id": session_id,
+            "action_id": approval["action_id"],
+            "approved": False,
+        },
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["status"] == "rejected_by_user"
+    assert not exports.exists()
+
+
+def test_docx_modification_is_previewed_and_applied_only_after_approval(
+    client: TestClient, monkeypatch, tmp_path
+) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    document_path = workspace / "lesson.docx"
+    document = Document()
+    document.add_paragraph("The lesson is a draft.")
+    document.save(document_path)
+    _enable_live_file_tools(monkeypatch, workspace, tmp_path / "Exports")
+    session_id = _create_active_session(client)
+
+    pending = client.post(
+        "/api/v1/tools/execute",
+        json={
+            "session_id": session_id,
+            "tool_name": "modify_file",
+            "parameters": {
+                "path": "lesson.docx",
+                "find_text": "draft",
+                "replace_text": "final",
+            },
+            "risk_level": "C",
+        },
+    )
+    assert pending.status_code == 200
+    approval = pending.json()["result"]
+    assert "Before: The lesson is a draft." in approval["preview"]
+    assert "After: The lesson is a final." in approval["preview"]
+    assert Document(document_path).paragraphs[0].text == "The lesson is a draft."
+
+    approved = client.post(
+        "/api/v1/approvals",
+        json={
+            "session_id": session_id,
+            "action_id": approval["action_id"],
+            "approved": True,
+        },
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "approved_and_executed"
+    assert Document(document_path).paragraphs[0].text == "The lesson is a final."
+
+
+def test_docx_modification_rejection_and_stale_preview_never_overwrite(
+    client: TestClient, monkeypatch, tmp_path
+) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    document_path = workspace / "lesson.docx"
+    document = Document()
+    document.add_paragraph("The lesson is a draft.")
+    document.save(document_path)
+    _enable_live_file_tools(monkeypatch, workspace, tmp_path / "Exports")
+    session_id = _create_active_session(client)
+
+    rejected_pending = client.post(
+        "/api/v1/tools/execute",
+        json={
+            "session_id": session_id,
+            "tool_name": "modify_file",
+            "parameters": {
+                "path": "lesson.docx",
+                "find_text": "draft",
+                "replace_text": "final",
+            },
+            "risk_level": "C",
+        },
+    )
+    rejected_approval = rejected_pending.json()["result"]
+    rejected = client.post(
+        "/api/v1/approvals",
+        json={
+            "session_id": session_id,
+            "action_id": rejected_approval["action_id"],
+            "approved": False,
+        },
+    )
+    assert rejected.status_code == 200
+    assert Document(document_path).paragraphs[0].text == "The lesson is a draft."
+
+    stale_pending = client.post(
+        "/api/v1/tools/execute",
+        json={
+            "session_id": session_id,
+            "tool_name": "modify_file",
+            "parameters": {
+                "path": "lesson.docx",
+                "find_text": "draft",
+                "replace_text": "final",
+            },
+            "risk_level": "C",
+        },
+    )
+    stale_approval = stale_pending.json()["result"]
+    changed = Document()
+    changed.add_paragraph("A user-edited version.")
+    changed.save(document_path)
+
+    stale_result = client.post(
+        "/api/v1/approvals",
+        json={
+            "session_id": session_id,
+            "action_id": stale_approval["action_id"],
+            "approved": True,
+        },
+    )
+    assert stale_result.status_code == 409
+    assert Document(document_path).paragraphs[0].text == "A user-edited version."
+
+
+def test_live_docx_tools_reject_paths_outside_workspace(
+    client: TestClient, monkeypatch, tmp_path
+) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    _enable_live_file_tools(monkeypatch, workspace, tmp_path / "Exports")
+    session_id = _create_active_session(client)
+
+    response = client.post(
+        "/api/v1/tools/execute",
+        json={
+            "session_id": session_id,
+            "tool_name": "modify_file",
+            "parameters": {
+                "path": "..\\outside.docx",
+                "find_text": "draft",
+                "replace_text": "final",
+            },
+            "risk_level": "C",
+        },
+    )
+    assert response.status_code == 400
+    assert not (tmp_path / "Exports").exists()
 
     assert list(tmp_path.iterdir()) == []

@@ -28,7 +28,7 @@ export const apiCapabilities: readonly ApiCapability[] = [
     statusLabel: 'Degraded',
     endpoint: 'POST /api/v1/sessions/{id}/pipeline/run (audio payload)',
     reason:
-      'Microphone capture (16 kHz PCM) and explicit-consent upload are live in the UI, but the backend transcription gateway runs in mock mode returning canned text.',
+      'Microphone capture and explicit-consent upload are integrated. The backend supports live OpenAI Whisper and Groq Whisper providers; the active provider depends on private backend configuration.',
   },
   {
     id: 'context',
@@ -42,11 +42,11 @@ export const apiCapabilities: readonly ApiCapability[] = [
   {
     id: 'chat',
     name: 'Chat',
-    status: 'mock-only',
-    statusLabel: 'Mock-only',
-    endpoint: 'N/A',
+    status: 'live',
+    statusLabel: 'Live',
+    endpoint: 'POST /api/v1/sessions/{id}/pipeline/run',
     reason:
-      'No dedicated standalone chat route exists on the backend; conversational interactions flow exclusively through the pipeline reasoning gateway.',
+      'Conversational requests flow through the pipeline reasoning gateway, which supports configured live LLM providers and returns the answer to the frontend.',
   },
   {
     id: 'agent-planning',
@@ -60,11 +60,11 @@ export const apiCapabilities: readonly ApiCapability[] = [
   {
     id: 'tool-execution',
     name: 'Tool execution',
-    status: 'mock-only',
-    statusLabel: 'Mock-only',
+    status: 'degraded',
+    statusLabel: 'Scoped live tools',
     endpoint: 'Backend executor boundary',
     reason:
-      'The live pipeline and approval routes reach the backend WorkflowGateway; the supplied backend uses a mock executor with no external tool side effects.',
+      'Live mode performs approved local note saves, DOCX exports, scoped DOCX text edits, and read-only search. Demo mode simulates actions; other external tools are not connected.',
   },
   {
     id: 'approvals',
@@ -73,7 +73,7 @@ export const apiCapabilities: readonly ApiCapability[] = [
     statusLabel: 'Degraded',
     endpoint: 'POST /api/v1/approvals',
     reason:
-      'The UI submits decisions to the backend approval route, which resolves them through its mock WorkflowGateway; no external workflow executor or durable production action is connected.',
+      'The UI submits decisions to the backend approval route. Live DOCX exports and edits and note saves execute only after approval; approval state is in-memory and not restart-persistent.',
   },
   {
     id: 'session-retrieval',
@@ -96,12 +96,12 @@ export const apiCapabilities: readonly ApiCapability[] = [
 ] as const;
 
 export const apiRouteStatuses: Readonly<Record<(typeof apiRouteOverview)[number], string>> = {
-  'Voice transcription': 'Audio capture and upload wired; backend uses mock transcription',
+  'Voice transcription': 'Live provider adapters available; selected provider comes from private backend config',
   Context: 'No screen data sent; privacy route not integrated',
-  Chat: 'Not connected to the backend',
+  Chat: 'Pipeline reasoning is connected; live provider depends on backend configuration',
   'Agent planning': 'Pipeline reasoning events are integrated',
-  'Tool execution': 'Backend WorkflowGateway is connected; tool effects are mock-only',
-  Approvals: 'Decision submission uses the backend mock WorkflowGateway',
+  'Tool execution': 'Scoped local tools execute in live mode; demo mode simulates them',
+  Approvals: 'Backend decisions gate real local file actions in live mode',
   'Session retrieval': 'Integrated: session lifecycle and SSE replay',
   Health: 'Integrated',
 };

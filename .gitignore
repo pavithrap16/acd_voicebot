@@ -1,16 +1,56 @@
-# Dependencies
-node_modules/
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+build/
+develop-eggs/
 dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environment
+venv/
+.venv/
+ENV/
+
+# Testing & Coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+test-results/
+playwright-report/
+test-evidence/
+coverage
 coverage/
+
+# Node / Frontend
+node_modules
+node_modules/
+.vite
 .vite/
 
-# Environment and sensitive keys
-.env
-.env.*
-!.env.example
-*.secret
-*.pem
-*.key
+# IDE & OS
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+*.pdf
 
 # Audio and screen recording artifacts
 *.webm
@@ -20,22 +60,17 @@ coverage/
 *.png
 *.jpg
 *.jpeg
-*.pdf
 
-# Python bytecode and caches
-__pycache__/
-*.pyc
-.pytest_cache/
-
-# Test & Playwright outputs
-test-results/
-playwright-report/
-test-evidence/
+# Secrets & Environment variables
+.env
+.env.*
+!.env.example
+!.env.desktop
 *.local
-
-# Local push scripts
-push_to_team_repo.bat
-push_to_team_repo.ps1
+*.secret
+*.pem
+*.key
+/data/notes/
 
 # Logs
 *.log
@@ -43,6 +78,11 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# OS artifacts
-.DS_Store
-Thumbs.db
+# Local push scripts
+push_to_team_repo.bat
+push_to_team_repo.ps1
+
+# Desktop packaging outputs
+desktop/bin/
+desktop/.work/
+release/

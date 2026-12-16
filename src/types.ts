@@ -55,6 +55,7 @@ export type WorkflowEvent = Readonly<{
   type: 'workflow';
   id: string;
   workflowId: string;
+  correlationId?: string;
   stepId: string;
   stepTitle: string;
   status: WorkflowStepStatus;
@@ -81,6 +82,12 @@ export type PendingApprovalRequest = Readonly<{
   toolName: string;
   riskLevel: string;
   message: string;
+  operationSummary?: string;
+  affectedResource?: string;
+  preview?: string;
+  workflowId?: string;
+  stepId?: string;
+  correlationId?: string;
 }>;
 
 export type SessionStreamEvent = TranscriptEvent | WorkflowEvent;

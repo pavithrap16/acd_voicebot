@@ -56,8 +56,9 @@ test('completes a normal simulated request after explicit approval', async ({ pa
   const approval = page.getByRole('region', { name: 'Tool approval' });
   await expect(approval).toContainText('Approval requested');
   await expect(approval).toContainText(
-    'Operation summary: save_note — Save generated summary to workspace notes',
+    'Operation summary: Save generated summary to workspace notes',
   );
+  await expect(approval).toContainText('Affected resource: workspace/summary-note.md');
   await expect(approval).toContainText('Risk level: B');
   await expect(approval.getByText('Simulated', { exact: true })).toBeVisible();
   await expect(page.getByRole('status', { name: 'Application updates' })).toContainText(

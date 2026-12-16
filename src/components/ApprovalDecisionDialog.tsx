@@ -29,6 +29,7 @@ type ApprovalDecisionDialogProps = Readonly<{
   request: PendingApprovalRequest | null;
   client: Pick<ApiClient, 'submitApprovalDecision'>;
   mode?: ClientMode;
+  backendDemoMode?: boolean;
   onDecisionRecorded?: (result: {
     request: PendingApprovalRequest;
     approved: boolean;
@@ -41,6 +42,7 @@ export function ApprovalDecisionDialog({
   request,
   client,
   mode = 'live',
+  backendDemoMode = false,
   onDecisionRecorded,
   onStartNewRequest,
 }: ApprovalDecisionDialogProps) {
@@ -205,10 +207,7 @@ export function ApprovalDecisionDialog({
       decisionIdempotencyKeysRef.current.get(requestKey) ?? createActionRequestKey('approval');
     decisionIdempotencyKeysRef.current.set(requestKey, idempotencyKey);
     const decision = approved ? 'approve' : 'reject';
-    const isRetrying =
-      mode === 'demo' &&
-      decisionState.status === 'error' &&
-      decisionState.failureKind === 'timeout';
+    const isRetrying = decisionState.status === 'error' && decisionState.failureKind === 'timeout';
     setDecisionState({ status: 'submitting', decision, isRetrying });
 
     try {
@@ -223,6 +222,33 @@ export function ApprovalDecisionDialog({
       if (activeRequestKeyRef.current !== requestKey) return;
       if (response.action_id !== request.actionId) {
         throw new Error('The backend response did not match this approval request.');
+      }
+      const hasExpectedStatus =
+        mode === 'demo'
+          ? approved
+            ? response.status === 'approved' ||
+              response.status === 'simulated_completed' ||
+              response.status === 'approved_and_executed'
+            : response.status === 'rejected_by_user'
+          : approved
+            ? response.status === 'approved_and_executed'
+            : response.status === 'rejected_by_user';
+      if (!hasExpectedStatus) {
+        throw new Error('The backend did not confirm the requested approval outcome.');
+      }
+      if (mode === 'live') {
+        if (
+          response.session_id !== request.sessionId ||
+          !response.workflow_id ||
+          !response.step_id ||
+          !response.correlation_id ||
+          (request.workflowId && response.workflow_id !== request.workflowId) ||
+          (request.stepId && response.step_id !== request.stepId) ||
+          (request.correlationId && response.correlation_id !== request.correlationId) ||
+          response.tool_status !== (approved ? 'executed' : 'cancelled')
+        ) {
+          throw new Error('The backend response did not confirm the correlated tool outcome.');
+        }
       }
       setDecisionState({ status: 'success', approved, response });
       // Guard: submitDecision only records the decision; callers must never invoke
@@ -248,8 +274,7 @@ export function ApprovalDecisionDialog({
           ? error.message
           : 'The approval decision request failed.';
       setDecisionState({ status: 'error', decision, failureKind, httpStatus, message });
-      if (mode === 'demo' && failureKind === 'timeout') {
-        // MOCK-ONLY ASSUMPTION: confirm with backend; retries reuse the same idempotency key.
+      if (failureKind === 'timeout') {
         attemptedActionKeysRef.current.delete(requestKey);
       }
     } finally {
@@ -265,7 +290,7 @@ export function ApprovalDecisionDialog({
             <p className="eyebrow">{mode === 'demo' ? 'DEMO PREVIEW' : 'BACKEND DECISION'}</p>
             <h2 id="approval-heading">Tool approval</h2>
           </div>
-          <ModeBanner mode={mode} compact />
+          <ModeBanner mode={mode} compact backendDemoMode={backendDemoMode} />
         </div>
         <p className="panel-description">
           No pending approval request has been received from the active session.
@@ -276,6 +301,8 @@ export function ApprovalDecisionDialog({
 
   const alreadyAttempted = requestKey ? attemptedActionKeysRef.current.has(requestKey) : false;
   const canSubmit = typeof client.submitApprovalDecision === 'function' && !alreadyAttempted;
+  const canRetryTimedOutDecision =
+    decisionState.status === 'error' && decisionState.failureKind === 'timeout';
   const isRejectedOutcome =
     decisionState.status === 'success' &&
     (!decisionState.approved || decisionState.response.status.includes('reject'));
@@ -299,14 +326,28 @@ export function ApprovalDecisionDialog({
     if (decisionState.status !== 'success') return null;
     return (
       <div className="approval-backend-result">
-        <ModeBanner mode={mode} compact />
+        <ModeBanner mode={mode} compact backendDemoMode={backendDemoMode} />
         <strong ref={resultHeadingRef} className="approval-result-heading" tabIndex={-1}>
           {isRejectedOutcome
             ? `Rejected. No action was taken. · ${decisionState.response.status}`
             : `Decision recorded · ${decisionState.response.status}`}
         </strong>
         <span>{decisionState.response.message}</span>
-        <span>Approval only records your decision; execution is tracked as a separate step.</span>
+        {typeof decisionState.response.result?.filename === 'string' && (
+          <span>Saved note: {decisionState.response.result.filename}</span>
+        )}
+        {typeof decisionState.response.result?.output === 'string' && (
+          <span>{decisionState.response.result.output}</span>
+        )}
+        <span>
+          {mode === 'demo'
+            ? 'The demo records the decision but does not write a real note.'
+            : backendDemoMode
+              ? 'This backend is in demo mode and does not write a real note.'
+              : isRejectedOutcome
+                ? 'The backend rejected the action without dispatching it.'
+                : 'The backend reports that the approved note was saved.'}
+        </span>
         <span>{verificationDisclaimer}</span>
         {isRejectedOutcome && (
           <button
@@ -331,7 +372,7 @@ export function ApprovalDecisionDialog({
         </div>
         <ShieldAlert className="approval-preview-warning" size={17} aria-hidden="true" />
       </div>
-      <ModeBanner mode={mode} compact />
+      <ModeBanner mode={mode} compact backendDemoMode={backendDemoMode} />
       {mode === 'demo' && (
         <p className="workflow-step-simulated" role="note">
           Simulated
@@ -343,16 +384,25 @@ export function ApprovalDecisionDialog({
       </p>
       <div className="approval-dialog-details">
         <p>
-          <strong>Operation summary:</strong> {request.toolName}
-          {request.message ? ` — ${request.message}` : ''}
+          <strong>Operation summary:</strong>{' '}
+          {request.operationSummary || request.message || request.toolName}
+        </p>
+        <p>
+          <strong>Affected resource:</strong> {request.affectedResource || 'Not provided'}
         </p>
         <p>
           <strong>Risk level:</strong> {request.riskLevel}
         </p>
+        {request.preview && (
+          <div className="approval-note-preview">
+            <strong>Note content to be saved:</strong>
+            <pre>{request.preview}</pre>
+          </div>
+        )}
       </div>
       <p className="panel-description">
-        A pending approval event was received. The backend decision route is not verified to resolve
-        workflow state or control execution; a response is not proof of either.
+        The approval decision response is checked against this session and action. Workflow progress
+        is confirmed separately by correlated session events.
       </p>
       <button
         ref={triggerRef}
@@ -391,7 +441,11 @@ export function ApprovalDecisionDialog({
 
       {!isOpen &&
         renderDecisionResult(
-          'This response does not confirm workflow completion or executor safety.',
+          mode === 'demo'
+            ? 'Demo mode uses mock data and does not execute a production action.'
+            : backendDemoMode
+              ? 'Backend demo mode simulates tool results; no note is written.'
+              : 'Approval state is held in memory and is lost on backend restart.',
         )}
       {!isOpen && decisionState.status === 'error' && (
         <div
@@ -409,11 +463,11 @@ export function ApprovalDecisionDialog({
           </strong>
           <span>{decisionState.message}</span>
           <span>
-            {mode === 'demo' && decisionState.failureKind === 'timeout'
-              ? 'A demo retry reuses the same request key. MOCK-ONLY ASSUMPTION: confirm with backend.'
+            {canRetryTimedOutDecision
+              ? 'The first request may have been processed. Retrying the same decision returns the existing result instead of executing it twice.'
               : 'Backend state may be unknown. This interface will not resubmit because duplicate decision handling has not been verified.'}
           </span>
-          {mode === 'demo' && decisionState.failureKind === 'timeout' && (
+          {canRetryTimedOutDecision && (
             <button
               className="button button-outline"
               type="button"
@@ -455,7 +509,7 @@ export function ApprovalDecisionDialog({
             <h3 ref={titleRef} id="approval-dialog-title" tabIndex={-1}>
               Review tool approval
             </h3>
-            <ModeBanner mode={mode} compact />
+            <ModeBanner mode={mode} compact backendDemoMode={backendDemoMode} />
             <p className="approval-stage-badge">
               <ShieldAlert size={14} aria-hidden="true" />
               <span>{stageBadgeLabel}</span>
@@ -469,17 +523,34 @@ export function ApprovalDecisionDialog({
               </p>
               <p>
                 <strong>Operation summary:</strong>{' '}
-                {request.message || 'No explanation was provided.'}
+                {request.operationSummary || request.message || request.toolName}
               </p>
+              <p>
+                <strong>Affected resource:</strong> {request.affectedResource || 'Not provided'}
+              </p>
+              {request.preview && (
+                <div className="approval-note-preview">
+                  <strong>Note content to be saved:</strong>
+                  <pre>{request.preview}</pre>
+                </div>
+              )}
             </div>
             <p id="approval-dialog-warning" className="approval-dialog-warning">
               <CircleAlert size={16} aria-hidden="true" />
-              The event contains no affected-resource or operation details. The current backend
-              route is not verified at the workflow/executor boundary. Rejecting here does not prove
-              that execution was prevented.
+              {mode === 'demo'
+                ? 'This decision only affects the local mock scenario; no production action is executed.'
+                : backendDemoMode
+                  ? 'This backend is in demo mode; approvals and tool results are simulated.'
+                  : 'Approving creates the displayed note in the configured notes directory. No shell commands, deletes, or other file writes are permitted.'}
             </p>
 
-            {renderDecisionResult('Execution and final workflow state remain unverified.')}
+            {renderDecisionResult(
+              mode === 'demo'
+                ? 'Demo mode uses mock data and does not execute a production action.'
+                : backendDemoMode
+                  ? 'Backend demo mode simulates tool results; no note is written.'
+                  : 'Approval state is held in memory and is lost on backend restart.',
+            )}
             {decisionState.status === 'error' && (
               <div
                 className="approval-backend-error"
@@ -500,11 +571,11 @@ export function ApprovalDecisionDialog({
                 </strong>
                 <span>{decisionState.message}</span>
                 <span>
-                  {mode === 'demo' && decisionState.failureKind === 'timeout'
-                    ? 'A demo retry reuses the same request key. MOCK-ONLY ASSUMPTION: confirm with backend.'
+                  {canRetryTimedOutDecision
+                    ? 'The first request may have been processed. Retrying the same decision returns the existing result instead of executing it twice.'
                     : 'Backend state may be unknown. Duplicate decision handling is unverified, so no automatic retry is offered.'}
                 </span>
-                {mode === 'demo' && decisionState.failureKind === 'timeout' && (
+                {canRetryTimedOutDecision && (
                   <button
                     className="button button-outline"
                     type="button"

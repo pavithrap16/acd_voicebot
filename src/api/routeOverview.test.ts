@@ -25,11 +25,10 @@ describe('API Route and Capability Status Overview', () => {
     }
   });
 
-  it('covers all four status categories: live, mock-only, blocked, and degraded', () => {
+  it('covers the current live, blocked, and degraded capability categories', () => {
     const presentStatuses = new Set(apiCapabilities.map((c) => c.status));
 
     expect(presentStatuses.has('live')).toBe(true);
-    expect(presentStatuses.has('mock-only')).toBe(true);
     expect(presentStatuses.has('blocked')).toBe(true);
     expect(presentStatuses.has('degraded')).toBe(true);
   });
@@ -44,23 +43,23 @@ describe('API Route and Capability Status Overview', () => {
     expect(planning?.status).toBe('live');
   });
 
-  it('marks voice transcription and approvals as degraded with truthful reasons', () => {
+  it('describes provider-dependent transcription and scoped approval execution', () => {
     const voice = apiCapabilities.find((c) => c.id === 'voice-transcription');
     const approvals = apiCapabilities.find((c) => c.id === 'approvals');
 
     expect(voice?.status).toBe('degraded');
-    expect(voice?.reason).toContain('mock mode');
+    expect(voice?.reason).toContain('live OpenAI Whisper');
 
     expect(approvals?.status).toBe('degraded');
-    expect(approvals?.reason).toContain('workflow executor');
+    expect(approvals?.reason).toContain('in-memory');
   });
 
-  it('marks tool execution mock-only and context privacy blocked with truthful reasons', () => {
+  it('describes scoped live tool execution and context privacy accurately', () => {
     const toolExec = apiCapabilities.find((c) => c.id === 'tool-execution');
     const context = apiCapabilities.find((c) => c.id === 'context');
 
-    expect(toolExec?.status).toBe('mock-only');
-    expect(toolExec?.reason).toContain('no external tool side effects');
+    expect(toolExec?.status).toBe('degraded');
+    expect(toolExec?.reason).toContain('DOCX exports');
 
     expect(context?.status).toBe('blocked');
     expect(context?.reason).toContain('excluded by default');

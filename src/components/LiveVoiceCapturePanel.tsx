@@ -24,7 +24,9 @@ type CaptureState =
 type LiveVoiceCapturePanelProps = Readonly<{
   sessionId: string | null;
   client: Pick<ApiClient, 'runPipeline'>;
+  backendDemoMode?: boolean;
   onListeningChange?: (listening: boolean) => void;
+  wakeActivationId?: number;
 }>;
 
 function getErrorMessage(error: unknown): string {
@@ -38,7 +40,9 @@ function getErrorMessage(error: unknown): string {
 export function LiveVoiceCapturePanel({
   sessionId,
   client,
+  backendDemoMode,
   onListeningChange,
+  wakeActivationId = 0,
 }: LiveVoiceCapturePanelProps) {
   const [captureState, setCaptureState] = useState<CaptureState>('idle');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -59,6 +63,9 @@ export function LiveVoiceCapturePanel({
   const currentSessionIdRef = useRef(sessionId);
   const previousSessionIdRef = useRef(sessionId);
   const onListeningChangeRef = useRef(onListeningChange);
+  const lastWakeActivationIdRef = useRef(wakeActivationId);
+  const startRecordingRef = useRef<() => void>(() => {});
+  const voiceFlowActiveRef = useRef(false);
   const { announceAlert, announceStatus, clearAlert } = useLiveRegions();
   currentSessionIdRef.current = sessionId;
   onListeningChangeRef.current = onListeningChange;
@@ -198,6 +205,25 @@ export function LiveVoiceCapturePanel({
     }
   }
 
+  startRecordingRef.current = () => {
+    void startRecording();
+  };
+
+  useEffect(() => {
+    const voiceFlowActive = ['requesting', 'recording', 'preparing', 'ready', 'uploading'].includes(
+      captureState,
+    );
+    if (voiceFlowActiveRef.current === voiceFlowActive) return;
+    voiceFlowActiveRef.current = voiceFlowActive;
+    window.desktopAgent?.setVoiceFlowActive(voiceFlowActive);
+  }, [captureState]);
+
+  useEffect(() => {
+    if (wakeActivationId <= lastWakeActivationIdRef.current || !sessionId) return;
+    lastWakeActivationIdRef.current = wakeActivationId;
+    startRecordingRef.current();
+  }, [sessionId, wakeActivationId]);
+
   async function discardRecording() {
     clearTimer();
     const capture = captureRef.current;
@@ -284,8 +310,11 @@ export function LiveVoiceCapturePanel({
         if you separately choose Upload audio for transcription.
       </p>
       <p className="live-voice-transcription-notice">
-        The inspected backend uses a mock transcription gateway: it returns canned text and does not
-        recognize the recorded speech.
+        {backendDemoMode === true
+          ? 'The backend reports demo mode; transcription is simulated and does not recognize recorded speech.'
+          : backendDemoMode === false
+            ? 'The backend uses its configured transcription provider after upload. The desktop app refuses to start in mock mode.'
+            : 'The backend transcription mode is not confirmed yet. Audio is sent only after you choose Upload audio for transcription.'}
       </p>
 
       <div
